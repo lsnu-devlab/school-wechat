@@ -1,0 +1,91 @@
+name: 功能需求
+description: 提出一个新功能或改进（对应 feat / style 分支）
+title: "feat(scope): "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        一个小功能一个 issue。请把「不做什么」也写清楚，避免范围膨胀。
+        新人第一次做可以选带 `good first issue` 标签的任务。
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: 现在是什么情况？谁遇到了什么问题？
+      placeholder: 例：突发下雨时管理员只能逐个取消预约，学生收不到通知……
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目标
+      description: 做完之后要达到什么效果（1～3 条）
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: 范围
+      description: 包含什么、明确不包含什么（Non-goals）
+      value: |
+        **包含**
+        -
+
+        **不包含**
+        -
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 每条都要能判断对错（不要写"体验良好"这种）
+      value: |
+        - [ ]
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: impact
+    attributes:
+      label: 影响范围
+      description: 涉及哪些端、目录、迁移、配置
+      value: |
+        | 端/目录 | 说明 |
+        | --- | --- |
+        | 后端 `cloudfunctions/backend/` |  |
+        | 管理端 `admin-web/src/` |  |
+        | 小程序 `miniprogram/` |  |
+        | 数据库 `database/migrations/` |  |
+    validations:
+      required: false
+
+  - type: input
+    id: estimate
+    attributes:
+      label: 工作量估计
+      placeholder: 例：2 人天
+    validations:
+      required: false
+
+  - type: dropdown
+    id: stack
+    attributes:
+      label: 主责端
+      description: 前端后端分开拆，方便新同学独立认领
+      options:
+        - 后端（云函数 / 数据库）
+        - 管理端（admin-web）
+        - 小程序（学生端）
+        - 现场工作台（miniprogram/admin）
+        - 文档 / 测试
+    validations:
+      required: true
+
