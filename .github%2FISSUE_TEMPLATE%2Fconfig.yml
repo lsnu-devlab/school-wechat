@@ -1,0 +1,6 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 开发流程与分支规范
+    url: https://github.com/lsnu-devlab/school-wechat/blob/main/docs/git-flow-开发流程.md
+    about: 分支怎么建、PR 怎么写、review 怎么过
+
