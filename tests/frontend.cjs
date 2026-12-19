@@ -132,5 +132,6 @@ exports.run = async root => {
   await require('./feedback.cjs').run();
   await require('./component-packaging.cjs').run();
   await require('./local-transport.cjs').run();
+  await require('./retest-entry.cjs').run(root);
   delete global.wx;
 };

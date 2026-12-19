@@ -1,7 +1,17 @@
 .results-page { padding-bottom: calc(130rpx + env(safe-area-inset-bottom)); }
 page { --td-picker-bg-color: #f3f5f6; --td-picker-item-font-size: 32rpx; --td-picker-item-color: #738079; --td-picker-item-active-color: #175348; --td-picker-title-color: #203b36; --td-picker-confirm-color: #168676; }
 .record-switch { font-size: 26rpx; color: #fff; display: flex; align-items: center; gap: 8rpx; min-height: 64rpx; }
-.updated-at { font-size: 23rpx; color: #8b9a9e; text-align: center; padding: 28rpx 0 32rpx; }
+.detail-link { margin: 0 24rpx; min-height: 72rpx; display: flex; align-items: center; justify-content: space-between; color: #168676; font-size: 27rpx; }
+.updated-at { font-size: 23rpx; color: #8b9a9e; text-align: center; padding: 20rpx 0 32rpx; }
+
+/* 补考资格卡片：primary 可点，default 只展示状态 */
+.retest-card { margin: 24rpx 24rpx 0; padding: 24rpx 28rpx; background: #fff; border-radius: 16rpx; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; border-left: 8rpx solid #168676; }
+.retest-card--default { border-left-color: #b8c3c6; background: #f7f9f9; }
+.retest-card-main { display: flex; flex-direction: column; gap: 8rpx; min-width: 0; }
+.retest-card-label { font-size: 30rpx; font-weight: 600; color: #175348; }
+.retest-card--default .retest-card-label { color: #64747a; }
+.retest-card-reason { font-size: 24rpx; color: #5f7075; line-height: 1.5; }
+.retest-card-attempts { font-size: 22rpx; color: #8b9a9e; }
 
 .entries { margin: 24rpx; display: flex; gap: 16rpx; }
 .entry { flex: 1; min-width: 0; background: #e7f2ed; border-radius: 16rpx; padding: 12rpx 0; }

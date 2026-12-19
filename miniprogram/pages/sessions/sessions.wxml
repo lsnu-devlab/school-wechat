@@ -6,6 +6,7 @@
   </view>
   <view class="booking-shortcut" bind:tap="myBooking" aria-role="button"><view><t-icon name="ticket" size="36rpx" /> <text>我的预约</text></view><view class="shortcut-right">查看预约凭证 <t-icon name="chevron-right" /></view></view>
   <page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh">
+    <view wx:if="{{retestReportId}}" class="retest-tip"><text>补测模式 · 请选择补测场次</text><t-button size="small" variant="text" theme="primary" bind:tap="stopRetest">退出补测</t-button></view>
     <view wx:if="{{bookingId}}" class="change-tip"><text>正在选择新的入场时段</text><t-button size="small" variant="text" theme="primary" bind:tap="stopChange">退出改约</t-button></view>
     <view wx:elif="{{booking}}" class="current-booking" bind:tap="myBooking"><view class="status-dot" /><view class="current-copy"><text class="current-title">{{booking.statusText}} · {{booking.date}}</text><view class="current-time">{{booking.time}}　{{booking.location}}</view></view><t-icon name="chevron-right" color="#8591a2" /></view>
     <view class="date-card">

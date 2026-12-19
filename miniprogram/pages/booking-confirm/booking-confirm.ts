@@ -8,11 +8,12 @@ import { getErrorMessage, ServiceError } from '../../services/service-error'
 import { formatShanghaiDateTime } from '../../utils/booking-view'
 const unloadedPages = new WeakSet<object>()
 Component({
-  data: { loading: true, error: '', id: '', bookingId: '', submitting: false, submitError: '', operationId: '',
+  data: { loading: true, error: '', id: '', bookingId: '', retest: false, retestReportId: '', submitting: false, submitError: '', operationId: '',
     slot: null as TestSlot | null, original: null as Booking | null, student: null as Student | null, cancelUntilText:'',checkInDeadlineText:'' },
   methods: {
     onLoad(query: Record<string, string>) {
-      this.setData({ id: query.id || '', bookingId: query.bookingId || '', operationId: pendingRequestId(['booking', query.id || '', query.bookingId || '']) })
+      // retest/reportId 仅来自页面跳转参数，用于展示补测语境；createBooking 的入参仍只有 slotId 与 requestId。
+      this.setData({ id: query.id || '', bookingId: query.bookingId || '', retest: query.retest === '1', retestReportId: query.reportId || '', operationId: pendingRequestId(['booking', query.id || '', query.bookingId || '']) })
     },
     onShow() { void this.refresh() },
     onUnload() { unloadedPages.add(this); invalidateResource(this) },
@@ -55,6 +56,8 @@ Component({
       if (unloadedPages.has(this)) return
       clearPendingRequest(['booking', this.data.id, this.data.bookingId])
       getApp<IAppOption>().globalData.bookingToChange = ''
+      // 预约成功即离开补测流程；重进成绩页时后端已把状态改为 pending。
+      getApp<IAppOption>().globalData.retestReportId = ''
       wx.redirectTo({ url: routes.booking + '?id=' + encodeURIComponent(booking.id)+'&result=reserved' })
     },
   },
