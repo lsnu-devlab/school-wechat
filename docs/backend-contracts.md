@@ -48,3 +48,21 @@ linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；�
 ## 数据安全
 
 业务位于 fitness schema，平台 auth schema 不直接修改。客户端角色没有业务表权限。预约凭证和幂等响应加密，密钥仅服务端保存。当前方案 B 使用标准规格 PostgreSQL，保留 pg.Pool 私网 TLS 同连接事务，不使用共享实例 RPC 改造。详见运行文档。
+
+## 补考资格与预约入口（#53 前端 / #52 后端交接）
+
+学生端只展示后端结论，不计算资格、不累加次数。后端 #52 接入时按以下契约下发：
+
+- `FitnessReport.retest?: RetestEligibility` 为可选字段；缺失或 `status='closed'` 时前端整卡隐藏，老成绩不受影响。
+- `status` 只能是 `eligible`（有资格可预约）、`pending`（已预约待补测）、`ineligible`（无资格）、`no_session`（有资格但暂无场次）、`closed`（入口关闭）。
+- `reasonText` 为后端生成并直接展示给学生的原因；`pendingBookingId` 仅在 `pending` 且需要直达预约详情时下发。
+- `attemptsUsed`、`attemptsLimit` 为可选字段，是否展示及扣减口径由 #52 确认；后端未下发时前端不显示次数，不填默认上限。
+- `getReport` 的完整报告必须携带最新 `retest`；`getReportPage` 可只返回摘要，但若返回 `retest` 必须与详情一致。
+- `getSlotBrowser` 的第一个查询参数已接受可选 `retestReportId`。#52 必须校验该报告属于当前登录学生且为可预约状态，再筛选补测场次；不能只信任前端传入的 ID。
+- 现有 `createBooking` 入参白名单仍只有 `slotId` 与 `requestId`。真实后端必须依据权威场次/资格记录建立预约与补测报告的关联，或经评审后扩展命令契约；不要依赖云函数内存或前端 `globalData` 作为业务凭据。
+
+前端行为：`eligible` 写入导航上下文 `globalData.retestReportId` 后切换到场次 tab；场次页把上下文传给 `getSlotBrowser` 并在选场时通过 URL 传给确认页；`pending`、退出补测、预约成功后清空上下文。该上下文只用于页面流转，不是资格证明。
+
+本地预览仅存在于 `cloudfunctions/tests/support/web-server.cjs`，且要求 `SPORTS_LOCAL_DEV=1`：默认 `eligible`；可用 `SPORTS_RETEST_STATE=pending|ineligible|no_session|closed` 固定单态，或 `rotate` 按报告 ID 分配五态。演示服务按登录令牌模拟“选择补测场次 → `createBooking` 成功 → 报告变 `pending`、`attemptsUsed=1`、`pendingBookingId=真实预约 ID`”；取消或放弃成功响应后回到可预约演示态（是否允许及次数口径仍由正式后端决定）。该内存模拟不能作为正式规则，接入 #52 后删除包装即可，页面和翻译层不改。
+
+回归测试：`tests/retest-entry.cjs` 覆盖五态翻译、上下文写入/清理、详情参数、场次透传与确认页；`tests/result-entry.cjs` 覆盖成绩页到详情页的导航。提交 #53 前将 `miniprogram/config/backend.ts` 的 `useLocalInDevtools` 改回 `false`，并排除本机配置与预览脚本。

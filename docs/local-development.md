@@ -49,3 +49,18 @@ npm run dev:local
 2026-12-01 已在 Windows 本机后台启动，日志位于忽略目录 .local-tools/local-dev.stdout.log、local-dev.stderr.log，启动器 PID 记录于 local-dev.pid。以后重新开机执行上述启动命令即可。命令行前台启动时可用 Ctrl+C 结束。
 
 `node scripts/verify-local-dev.cjs` 在验证进程内启用本地模式，通过正式小程序 Service 验证学生登录、分页预约、成绩、教师签到工作台和角色隔离。可直接用此命令验证本地服务，微信开发者工具的环境选择由小程序配置决定。
+
+## 补考资格本地预览（#53）
+
+本地演示补考界面时，`miniprogram/config/backend.ts` 的 `useLocalInDevtools=true` 仅用于开发者工具。后端编译产物存在后，可在 `cloudfunctions` 目录显式启动：
+
+```powershell
+$env:SPORTS_LOCAL_DEV='1'
+$env:TEST_SQL_PORT='5200'
+$env:SPORTS_RETEST_STATE='eligible'
+node tests/support/web-server.cjs
+```
+
+`SPORTS_RETEST_STATE` 可取 `eligible`、`pending`、`ineligible`、`no_session`、`closed` 或 `rotate`，修改后需重启本地服务；每次重启会清空内存预约和演示状态，需要重新登录。该演示包装只在 `SPORTS_LOCAL_DEV=1` 时注入：预约成功后会按后端契约把对应报告切成 `pending`、`attemptsUsed=1` 并返回真实 `pendingBookingId`；退出补测或打开普通场次不会清掉已预约结果。正式云环境和云端构建不加载该包装。详细契约见 `docs/backend-contracts.md`。
+
+提交前把 `useLocalInDevtools` 改回 `false`，不要把 `project.config.json`、`project.private.config.json` 与仅本地演示脚本混入 #53 的正式提交。
