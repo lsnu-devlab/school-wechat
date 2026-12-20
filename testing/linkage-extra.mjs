@@ -97,6 +97,11 @@ async function fixture() {
       "INSERT INTO fitness.accounts(id,provider,provider_scope,subject,cloudbase_uid) VALUES($1,'cloudbase','linkage-extra',$2,$2)",
       [id, uid])
     if (role) await db.query('INSERT INTO fitness.admin_roles(account_id,role) VALUES($1,$2)', [id, role])
+    // 现场签到人员按人×校区绑定负责校区。
+    if (role === 'checkin_staff') {
+      await db.query(
+        "INSERT INTO fitness.staff_campuses(account_id,campus) VALUES($1,'海棠校区')", [id])
+    }
     // 学院初审依赖 college_access 中的本院数据范围。
     if (role === 'college_administrator') {
       await db.query(
