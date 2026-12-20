@@ -70,3 +70,52 @@ test('校区字段、名单导入、学生自动校区与场次单一校区归�
   // 学校管理员仍可见全部场次。
   assert.equal(ok(await f.api(f.school.token,'admin','getSessions',[])).length,2)
 })
+
+test('现场教师按人×校区绑定，只能查询、核验和签到负责校区场次',async t=>{
+  const f=await fixture(t)
+  const teachers={
+    ht:await f.provision('teacher-ht',{role:'checkin_staff',campus:'海棠校区'}),
+    sq:await f.provision('teacher-sq',{role:'checkin_staff',campus:'苏稽校区'}),
+    none:await f.provision('teacher-none',{role:'checkin_staff'}),
+  }
+  denied(await f.api(f.system.token,'auth','setAccountAccess',[{accountId:teachers.ht.id,version:await version(f,teachers.ht.id),role:'checkin_staff',campus:'东校区'}]),'INVALID_ARGUMENT')
+  denied(await f.api(f.system.token,'auth','setAccountAccess',[{accountId:teachers.ht.id,version:await version(f,teachers.ht.id),role:'administrator',campus:'海棠校区'}]),'INVALID_ARGUMENT')
+  await f.provision('student-ht',{studentId:f.byNo('20260001').id})
+  const st=ok(await f.api(undefined,'auth','login',['student-ht',password])).accessToken
+  const booking=ok(await f.api(st,'appointment','createBooking',[{slotId:f.haitang.id,requestId:randomUUID()}]))
+  const htTeacher=ok(await f.api(undefined,'auth','login',['teacher-ht',password])).accessToken
+  const sqTeacher=ok(await f.api(undefined,'auth','login',['teacher-sq',password])).accessToken
+  const noneTeacher=ok(await f.api(undefined,'auth','login',['teacher-none',password])).accessToken
+  assert.equal(ok(await f.api(htTeacher,'auth','getSession',[])).access.campus,'海棠校区')
+  assert.deepEqual(ok(await f.api(htTeacher,'admin','getSessions',[])).map(s=>s.id),[f.haitang.id])
+  assert.deepEqual(ok(await f.api(sqTeacher,'admin','getSessions',[])).map(s=>s.id),[f.suqi.id])
+  denied(await f.api(htTeacher,'admin','getSession',[f.suqi.id]),'NOT_FOUND')
+  assert.equal(ok(await f.api(htTeacher,'admin','getBookings',[])).length,1)
+  assert.equal(ok(await f.api(sqTeacher,'admin','getBookings',[])).length,0)
+  assert.equal(ok(await f.api(sqTeacher,'admin','getBookingPage',[{page:1,pageSize:20}])).total,0)
+  assert.equal(ok(await f.api(htTeacher,'admin','findCredential',[booking.credential])).id,booking.id)
+  denied(await f.api(sqTeacher,'admin','findCredential',[booking.credential]),'NOT_FOUND')
+  const bookingVersion=Number((await f.db.query('SELECT version FROM fitness.bookings WHERE id=$1',[booking.id])).rows[0].version)
+  denied(await f.api(htTeacher,'admin','changeBooking',[booking.id,'cancel',bookingVersion]),'FORBIDDEN')
+  // 未分配校区的教师不能查询任何场次。
+  denied(await f.api(noneTeacher,'admin','getSessions',[]),'FORBIDDEN')
+  denied(await f.api(noneTeacher,'admin','getWorkbenchPage',[{page:1,pageSize:20}]),'FORBIDDEN')
+  // 学校管理员不受校区限制。
+  assert.equal(ok(await f.api(f.school.token,'admin','getSessions',[])).length,2)
+  assert.equal(ok(await f.api(f.school.token,'admin','getBookings',[])).length,1)
+})
+
+async function version(f,id){return Number((await f.db.query('SELECT version FROM fitness.accounts WHERE id=$1',[id])).rows[0].version)}
+
+test('学院管理员查询受本学院与校区限制',async t=>{
+  const f=await fixture(t)
+  const admin=await f.provision('college-ai',{role:'college_administrator',college:'人工智能与机器人学院',permissions:['students.view','reports.view','reports.export']})
+  const token=ok(await f.api(undefined,'auth','login',['college-ai',password])).accessToken
+  const session=ok(await f.api(token,'auth','getSession',[]))
+  assert.equal(session.access.campus,'海棠校区')
+  // 同学院中名单校区为苏稽的学生不进入学院管理员的海棠范围。
+  assert.deepEqual(ok(await f.api(token,'admin','getStudentPage',[{page:1,pageSize:20}])).items.map(s=>s.studentNo),['20260001'])
+  assert.equal(ok(await f.api(token,'admin','getStudentClassPage',[{page:1,pageSize:20}])).items.map(c=>c.className).join(','),'海棠班')
+  assert.equal(ok(await f.api(token,'admin','getCollegeOverview',[])).students,1)
+  assert.equal(ok(await f.api(session.access.level==='college'?token:f.school.token,'admin','getStatistics',[{page:1,pageSize:20}])).summary.count,0)
+})
