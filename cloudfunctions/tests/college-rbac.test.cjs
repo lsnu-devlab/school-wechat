@@ -1,6 +1,6 @@
 const {test}=require('node:test')
 const assert=require('node:assert/strict')
-const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto')
+const fs=require('node:fs'),path=require('node:path'),{randomUUID,createHash}=require('node:crypto')
 const {PGlite}=require('@electric-sql/pglite')
 const {createBackend}=require('../dist/.build/cloudfunctions/backend')
 const {createAuthProvider}=require('./support/auth-provider.cjs')
@@ -100,9 +100,36 @@ test('学院数据范围覆盖分页、搜索、统计、单项与导出；校�
   assert(student.id)
   assert((await f.db.query("SELECT 1 FROM fitness.admin_events WHERE actor_id=$1 AND action='college_reports_export'",[f.b.id])).rows.length)
 })
+test('学院预约名单仅查询和导出本院记录，项目筛选保持范围且缺权限拒绝',async t=>{
+ const f=await fixture(t),q={page:1,pageSize:20}
+ const round=randomUUID(),session=randomUUID()
+ await f.db.query("INSERT INTO fitness.test_rounds(id,name,academic_year_start) VALUES($1,'学院预约测试',2026)",[round])
+ await f.db.query("INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state) VALUES($1,$2,'学院预约场次','北操场',now()+interval '1 day',now()+interval '1 day 2 hours',now()+interval '20 hours',now()+interval '20 hours',100,'open')",[session,round])
+ const seeded=[[f.students[0],'vital'],[f.students[1],'sprint'],[f.students[2],null],[f.students[3],'vital']]
+ for(const [index,[student,itemCode]] of seeded.entries())
+  await f.db.query("INSERT INTO fitness.bookings(id,student_id,round_id,session_id,status,credential_hash,item_code) VALUES($1,$2,$3,$4,'reserved',$5,$6)",[randomUUID(),student,round,session,createHash('sha256').update('college-booking-'+index).digest('hex'),itemCode])
+ const all=ok(await f.api(f.tokenA,'admin','getBookingPage',[q]))
+ assert.equal(all.total,3);assert(all.items.every(r=>r.student.college==='甲学院'));assert(!all.items.some(r=>r.student.id===f.students[3]))
+ assert.equal(all.items.filter(r=>r.itemCode==='vital'&&r.itemName==='肺活量').length,1)
+ assert.equal(all.items.filter(r=>r.itemCode==='sprint'&&r.itemName==='50米跑').length,1)
+ assert.equal(all.items.filter(r=>!r.itemCode&&r.itemName===undefined).length,1)
+ const vital=ok(await f.api(f.tokenA,'admin','getBookingPage',[{...q,itemCode:'vital'}]))
+ assert.equal(vital.total,1);assert.equal(vital.items[0].student.id,f.students[0]);assert.equal(vital.items[0].itemName,'肺活量')
+ const whole=ok(await f.api(f.tokenA,'admin','getBookingPage',[{...q,itemCode:'whole'}]))
+ assert.equal(whole.total,1);assert.equal(whole.items[0].student.id,f.students[2]);assert.equal(whole.items[0].itemCode,undefined)
+ const other=ok(await f.api(f.tokenB,'admin','getBookingPage',[q]))
+ assert.equal(other.total,1);assert.equal(other.items[0].student.college,'乙学院')
+ denied(await f.api(f.tokenA,'admin','getBookingPage',[{...q,college:'乙学院'}]))
+ assert.equal(Number((await f.db.query("SELECT count(*) AS n FROM fitness.admin_events WHERE actor_id=$1 AND action='college_bookings_read'",[f.a.id])).rows[0].n),3)
+ const invalid=await f.api(f.tokenA,'admin','getBookingPage',[{...q,itemCode:'unknown'}])
+ assert.equal(invalid.success,false);assert.equal(invalid.error.code,'INVALID_ARGUMENT')
+ await f.grant(f.a.id,{permissions:['reports.view']})
+ denied(await f.api(f.tokenA,'admin','getBookingPage',[q]))
+ assert.equal(Number((await f.db.query("SELECT count(*) AS n FROM fitness.admin_events WHERE actor_id=$1 AND action LIKE 'access_denied:%'",[f.a.id])).rows[0].n),2)
+})
 test('学院直接调用校级接口、签到接口、学生入口和授权接口均拒绝并记录越权',async t=>{
   const f=await fixture(t)
-  const calls=[['admin','getOverview'],['admin','getStudents'],['admin','getResultBatch',[f.batch]],['admin','getResultBatchPage'],['admin','getResultBatches'],['admin','getReportRevisions',[randomUUID()]],['admin','importStudents',['']],['admin','updateStudents'],['admin','saveSession'],['admin','setPublished'],['admin','reviseReport'],['admin','previewImport'],['admin','confirmImport'],['admin','getSessionOptionPage'],['admin','getWorkbenchPage'],['checkin','getSessions'],['checkin','getBookingPage'],['auth','getAccounts'],['auth','setAccountAccess'],['auth','provisionAccount'],['auth','setAccountDisabled'],['auth','resetPassword'],['auth','linkAccount'],['auth','startImpersonation'],['fitness','getReports'],['appointment','getSlots']]
+  const calls=[['admin','getOverview'],['admin','getStudents'],['admin','getResultBatch',[f.batch]],['admin','getResultBatchPage'],['admin','getResultBatches'],['admin','getReportRevisions',[randomUUID()]],['admin','importStudents',['']],['admin','updateStudents'],['admin','saveSession'],['admin','setPublished'],['admin','reviseReport'],['admin','previewImport'],['admin','confirmImport'],['admin','getSessionOptionPage'],['admin','getWorkbenchPage'],['checkin','getSessions'],['auth','getAccounts'],['auth','setAccountAccess'],['auth','provisionAccount'],['auth','setAccountDisabled'],['auth','resetPassword'],['auth','linkAccount'],['auth','startImpersonation'],['fitness','getReports'],['appointment','getSlots']]
   for(const [group,action,args=[]] of calls)denied(await f.api(f.tokenA,group,action,args))
   assert.equal(Number((await f.db.query("SELECT count(*) AS n FROM fitness.admin_events WHERE actor_id=$1 AND action LIKE 'access_denied:%'",[f.a.id])).rows[0].n),calls.length)
   // 超管代入也必须使用目标学院的权限，不能继承超管的全校范围。

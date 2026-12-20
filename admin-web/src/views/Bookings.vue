@@ -11,16 +11,27 @@ import { statusText } from '../../../miniprogram/admin/labels'
 import {
   attendanceOptions,
 } from '../../../miniprogram/admin/attendance'
+import {
+  bookingProjects,
+  wholeSessionProject,
+} from '../../../shared/booking-projects'
 import { useResource, useMutation } from '../composables/resource'
 import { downloadCsv } from '../utils/files'
 import ResourceError from '../components/ResourceError.vue'
 defineEmits<{ navigate: [value: string] }>()
 const search = ref(''),
   sessionId = ref('all'),
+  itemCode = ref<'all' | typeof wholeSessionProject | string>('all'),
   status = ref<'all' | 'pending' | 'signed'>('all'),
   current = ref(1)
+const projectOptions = [
+  { value: 'all', label: '全部项目' },
+  ...bookingProjects.map((item) => ({ value: item.id, label: item.name })),
+  { value: wholeSessionProject, label: '整场' },
+]
 const bookingQuery = (page: number, pageSize=20): BookingPageQuery => ({
   page,pageSize,search:search.value.trim(),attendance:status.value,
+  ...(itemCode.value==='all'?{}:{itemCode:itemCode.value}),
   ...(sessionId.value==='all'?{}:{sessionId:sessionId.value}),
 })
 const { data, loading, error, refresh } = useResource(
@@ -51,6 +62,7 @@ function chooseSession(row:AdminSession|null){sessionId.value=row?.id||'all';sel
 const columns = [
   { colKey: 'student', title: '学生', width: 170 },
   { colKey: 'class', title: '学院 / 班级', width: 225 },
+  { colKey: 'project', title: '项目', width: 120 },
   { colKey: 'session', title: '预约场次', width: 240 },
   { colKey: 'credential', title: '预约码', width: 190 },
   { colKey: 'status', title: '签到状态', width: 110 },
@@ -77,6 +89,7 @@ async function exportRows() {
       '测试日期',
       '时段',
       '地点',
+      '项目',
       '预约码',
       '状态',
     ],
@@ -90,6 +103,7 @@ async function exportRows() {
       session?.date,
       session?.startTime + '–' + session?.endTime,
       session?.location,
+      item.itemName || item.itemCode || '整场',
       item.credential,
       statusText[item.status],
     ]}),
@@ -102,7 +116,7 @@ onActivated(refresh)
   <div class="page-heading">
     <div>
       <h1>预约查询</h1>
-      <p class="subtitle">按场次和签到状态核对名单，扫码签到请使用手机工作台</p>
+      <p class="subtitle">按场次、项目和签到状态核对名单，扫码签到请使用手机工作台</p>
     </div>
     <t-button variant="outline" :disabled="!list.length || busy" :loading="busy" @click="exportRows"
       ><template #icon><DownloadIcon /></template>导出当前名单</t-button
@@ -118,6 +132,12 @@ onActivated(refresh)
         placeholder="搜索姓名、学号或预约码"
         @change="searchChanged"
       /><t-button variant="outline" @click="openOptions">{{selectedSessionLabel}}</t-button
+      ><t-select v-model="itemCode" @change="filterChanged"
+        ><t-option
+          v-for="option in projectOptions"
+          :key="option.value"
+          :value="option.value"
+          :label="option.label" /></t-select
       ><t-select v-model="status" @change="filterChanged"
         ><t-option
           v-for="option in attendanceOptions"
@@ -151,6 +171,10 @@ onActivated(refresh)
         ><template #class="{ row }"
           ><div>{{ row.student.college }}</div>
           <div class="muted">{{ row.student.className }}</div></template
+        ><template #project="{ row }"
+          ><span :class="{ muted: !row.itemCode }">{{
+            row.itemName || row.itemCode || '整场'
+          }}</span></template
         ><template #session="{ row }"
           ><div>{{ row.session?.title }}</div>
           <div class="muted">

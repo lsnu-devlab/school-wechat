@@ -152,8 +152,36 @@ exports.run = async () => {
     pageSize: 20,
   })
   assert.equal(searched.total, 1)
+  const whole = await paged.getBookingPage({
+    sessionId: 'session-1',
+    itemCode: 'whole',
+    page: 1,
+    pageSize: 50,
+  })
+  assert.equal(whole.total, 21)
+  assert(
+    whole.items.every(
+      (item) => item.itemCode === undefined && item.itemName === undefined,
+    ),
+  )
+  const vital = await paged.getBookingPage({
+    sessionId: 'session-1',
+    itemCode: 'vital',
+    page: 1,
+    pageSize: 20,
+  })
+  assert.equal(vital.total, 5)
+  assert(
+    vital.items.every(
+      (item) => item.itemCode === 'vital' && item.itemName === '肺活量',
+    ),
+  )
   await assert.rejects(
     paged.getBookingPage({ page: 0, pageSize: 20 }),
+    conflict,
+  )
+  await assert.rejects(
+    paged.getBookingPage({ page: 1, pageSize: 20, itemCode: 'unknown' }),
     conflict,
   )
   const meta = {
