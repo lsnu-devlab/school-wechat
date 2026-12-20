@@ -4,6 +4,7 @@
 <view class="page"><page-state loading="{{loading}}" error="{{error}}" empty="{{!visibleBookings.length}}" empty-text="暂无预约，去选择合适的体测时间吧" bind:retry="refresh">
 <view class="appointment-card" wx:for="{{visibleBookings}}" wx:key="id">
 <view class="appointment-top"><view class="round-title">{{item.roundName}}</view><t-tag variant="light" theme="{{item.status === 'reserved' ? 'success' : 'default'}}">{{item.statusText}}</t-tag></view>
+<view wx:if="{{item.status === 'cancelled' && item.cancelReasonText}}" class="cancel-reason">取消原因：{{item.cancelReasonText}}</view>
 <view class="appointment-info"><view class="date-badge"><text>{{item.date}}</text><view>{{item.time}}</view></view><view class="appointment-place"><t-icon name="location" size="28rpx" /> {{item.location}}</view></view>
 <view wx:if="{{item.emergencyReason}}">停办原因：{{item.emergencyReason}}</view>
 <view class="appointment-footer"><view class="footer-hint">{{item.status === 'reserved' ? '请按时到场签到' : '点击查看预约记录'}}</view><t-button size="small" theme="primary" variant="outline" data-url="{{routes.booking}}?id={{item.id}}" bind:tap="go">{{item.status === 'reserved' ? '出示预约码' : '查看详情'}}</t-button></view>

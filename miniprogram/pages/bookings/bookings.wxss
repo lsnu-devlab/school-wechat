@@ -5,4 +5,5 @@
 .appointment-place { display: flex; align-items: center; font-size: 26rpx; color: #6b7c83; gap: 8rpx; }
 .appointment-footer { padding: 20rpx 28rpx; border-top: 1rpx dashed #dce6e7; display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
 .footer-hint { font-size: 24rpx; color: #71818a; }
+.cancel-reason { padding: 16rpx 28rpx 0; font-size: 24rpx; color: #b26a3d; }
 

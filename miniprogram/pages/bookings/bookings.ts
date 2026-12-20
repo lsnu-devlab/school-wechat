@@ -1,10 +1,11 @@
 import { startRefresh, stopRefresh } from '../../utils/page-refresh'
 import { navigate, routes } from '../../utils/navigation'
 import { loadResource, invalidateResource } from '../../utils/resource'
+import { cancelReasonText } from '../../utils/booking-view'
 import type { Booking } from '../../models/fitness'
 import {studentQueryService} from '../../services/student-query.service'
 Component({
-  data: { loading: true, refreshing:false, error: '', routes, bookings: [] as Booking[], visibleBookings: [] as Booking[], page:1,total:0,pageSize:20,status: 'active' },
+  data: { loading: true, refreshing:false, error: '', routes, bookings: [] as Booking[], visibleBookings: [] as (Booking & { cancelReasonText?: string })[], page:1,total:0,pageSize:20,status: 'active' },
   methods: {
     onLoad(query: Record<string, string>) {
       void query
@@ -17,7 +18,7 @@ Component({
     onUnload() { stopRefresh(this);invalidateResource(this) },
     async refresh(quiet=false) {
       await loadResource(this, () => studentQueryService.bookings(this.data.page,this.data.status),
-        (value) => this.setData(value), (result) => ({bookings:result.items,visibleBookings:result.items,total:result.total}),{silent:quiet===true})
+        (value) => this.setData(value), (result) => ({bookings:result.items,visibleBookings:result.items.map(item=>({...item,cancelReasonText:cancelReasonText(item.cancelReason)})),total:result.total}),{silent:quiet===true})
     },
     filter(rows: Booking[], status: string) {
       return status === 'all' ? rows : rows.filter(row => ['reserved', 'checked_in', 'entered'].includes(row.status))

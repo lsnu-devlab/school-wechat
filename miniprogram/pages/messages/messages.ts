@@ -17,7 +17,11 @@ Component({
   },
   open(event:WechatMiniprogram.TouchEvent){const id=event.currentTarget.dataset.id;if(typeof id==='string')navigate(routes.messages+'?id='+encodeURIComponent(id))},
   myFeedback(){navigate(routes.feedback+'?tab=mine')},
-  openContext(){const d=this.data.detail?.destination;if(!d)return;const simple:Record<string,string>={results:routes.results,sessions:routes.sessions,bookings:routes.bookings,exemption:routes.exempt,feedback:routes.feedback+'?tab=mine'};if(d.page==='advice'&&d.reportId)navigate(routes.advice+'?reportId='+encodeURIComponent(d.reportId));else if(simple[d.page])navigate(simple[d.page])},
+  openContext(){const d=this.data.detail?.destination;if(!d)return;
+   // 「重新预约」复用详情页的改约链路：tab 页不能带 query，改约上下文走 globalData。
+   // 停办/超时消息为 action=rebook；带 bookingId 时进入改约模式，未带时清空旧上下文，跳到场次列表自选。
+   if(d.action==='rebook')getApp<IAppOption>().globalData.bookingToChange=d.bookingId||'';
+   const simple:Record<string,string>={results:routes.results,sessions:routes.sessions,bookings:routes.bookings,exemption:routes.exempt,feedback:routes.feedback+'?tab=mine'};if(d.page==='advice'&&d.reportId)navigate(routes.advice+'?reportId='+encodeURIComponent(d.reportId));else if(simple[d.page])navigate(simple[d.page])},
   prev(){if(!this.data.loading&&this.data.page>1){this.setData({page:this.data.page-1});void this.refresh()}},
   next(){if(!this.data.loading&&this.data.page*this.data.pageSize<this.data.total){this.setData({page:this.data.page+1});void this.refresh()}},
  },
