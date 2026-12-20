@@ -324,7 +324,7 @@ test('预约分页在数据库限制读取量，学生信息批量装配且筛�
  const first=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20}],admin.accessToken))
  assert.equal(first.total,25);assert.equal(first.items.length,20)
  assert.equal(queries.filter(sql=>sql.startsWith('SELECT * FROM fitness.students')).length,1)
- assert(queries.some(sql=>sql.includes('LIMIT $5 OFFSET $6')))
+ assert(queries.some(sql=>sql.includes('LIMIT $6 OFFSET $7')))
  const next=ok(await f.api('admin','getBookingPage',[{page:2,pageSize:20}],admin.accessToken))
  assert.equal(next.items.length,5);assert(next.items.every(row=>!first.items.some(old=>old.id===row.id)))
  const filtered=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,search:'900024',attendance:'pending'}],admin.accessToken))
