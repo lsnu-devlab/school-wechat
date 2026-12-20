@@ -21,7 +21,7 @@ export function studentId(actor: Actor) {
 import { BusinessError } from '../core/errors'
 export function student(row: Row): AdminStudent {
   return {major:String(row.major||''),id:String(row.id),studentNo:String(row.student_no),name:String(row.name),college:String(row.college),
-    className:String(row.class_name),sex:row.sex as AdminStudent['sex'],collegeYear:Number(row.college_year) as AdminStudent['collegeYear']}
+    className:String(row.class_name),campus:String(row.campus||''),sex:row.sex as AdminStudent['sex'],collegeYear:Number(row.college_year) as AdminStudent['collegeYear']}
 }
 const clockTime = (value: unknown) => new Date(millis(value)+8*3600000).toISOString().slice(11,16)
 const dateKey = (value: unknown) => shanghaiDay(millis(value))
@@ -30,7 +30,7 @@ export const sessionSelect = "SELECT s.*,ARRAY(SELECT college_id FROM fitness.se
 export function adminSession(row: Row): AdminSession {
   return {id:String(row.id),roundId:String(row.round_id),version:Number(row.version),title:String(row.title),date:dateKey(row.start_at),
     collegeIds:row.college_ids as string[],collegeYears:row.college_years as number[],bookingOpenAt:row.booking_open_at?new Date(millis(row.booking_open_at)+8*3600000).toISOString().slice(0,16):null,
-    startTime:clockTime(row.start_at),endTime:clockTime(row.end_at),location:String(row.location),
+    startTime:clockTime(row.start_at),endTime:clockTime(row.end_at),location:String(row.location),campus:String(row.campus||''),
     capacity:Number(row.capacity),state:row.state as AdminSession['state'],
     cancelUntil:new Date(millis(row.cancel_until)+8*3600000).toISOString().slice(0,16),
     bookingDeadline:new Date(millis(row.booking_deadline)+8*3600000).toISOString().slice(0,16),
@@ -45,7 +45,7 @@ export function slot(row: Row, now: number): TestSlot {
     row.state === 'paused' ? 'paused' : remaining<=0 ? 'full' : 'open'
   const backfill=pastDeadline&&status==='open'
   return {id:String(row.id),roundId:String(row.round_id),date:dateKey(row.start_at),
-    time:clockTime(row.start_at)+'—'+clockTime(row.end_at),location:String(row.location),
+    time:clockTime(row.start_at)+'—'+clockTime(row.end_at),location:String(row.location),campus:String(row.campus||''),
     startAt:new Date(millis(row.start_at)).toISOString(),endAt:new Date(millis(row.end_at)).toISOString(),
     cancelUntil:new Date(millis(row.cancel_until)).toISOString(),remaining: status==='closed'&&pastDeadline?0:remaining,
     capacity:Number(row.capacity),status,backfill,statusText:notOpen?'预约尚未开放':{closed:'预约已截止',paused:'暂停预约',full:'已约满',open:backfill?'可补位':'可预约'}[status],

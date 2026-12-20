@@ -27,7 +27,7 @@ test('小程序页面和真实Service经SQL后端跑通预约签到、成绩和�
  const {callCloud}=fromMini('services/cloud-client.ts'),{adminService}=fromMini('admin/services/admin.service.ts'),{appointmentService}=fromMini('services/appointment.service.ts')
  const login=async role=>{const p=page('pages/account-login/account-login.ts');p.onLoad({role});p.inputAccount({detail:{value:role==='admin'?'mini-admin':'mini-student'}});p.inputPassword({detail:{value:password}});await p.submit();assert.equal(p.data.error,'');assert.equal(p.data.password,'')}
  await login('admin');assert.equal(navigation.pop(),'/admin/pages/workbench/workbench')
- await adminService.importStudents('学号,姓名,性别,年级,学院,班级\n888800000001,本地闭环学生,男,1,本地测试学院,本地测试班')
+ await adminService.importStudents('学号,姓名,性别,年级,学院,班级,校区\n888800000001,本地闭环学生,男,1,本地测试学院,本地测试班,海棠校区')
  const person=(await adminService.getStudents())[0]
  const systemId=randomUUID()
  await provider.ensureUser({uid:systemId,username:'mini-system',password})
@@ -36,7 +36,7 @@ test('小程序页面和真实Service经SQL后端跑通预约签到、成绩和�
  const system=(await backend.dispatch('auth',{action:'login',args:['mini-system',password]})).data
  assert.equal((await backend.dispatch('auth',{action:'provisionAccount',args:[{username:'mini-student',password,studentId:person.id}],accessToken:system.accessToken})).success,true)
  const round=await callCloud('admin','createRound',[{name:'本地闭环轮次',academicYear:'2026—2027'}])
- const day=new Date(Date.now()+32*3600000).toISOString().slice(0,10),input={roundId:round.id,title:'本地闭环场次',date:day,startTime:'09:00',endTime:'10:00',location:'本地测试地点',capacity:2,state:'open',bookingDeadline:day+'T08:00:00+08:00',cancelUntil:day+'T08:30:00+08:00'}
+ const day=new Date(Date.now()+32*3600000).toISOString().slice(0,10),input={roundId:round.id,title:'本地闭环场次',date:day,startTime:'09:00',endTime:'10:00',location:'本地测试地点',campus:'海棠校区',capacity:2,state:'open',bookingDeadline:day+'T08:00:00+08:00',cancelUntil:day+'T08:30:00+08:00'}
  const a=await adminService.saveSession(input),b=await adminService.saveSession({...input,title:'本地闭环第二场'})
  const timeoutRound=await callCloud('admin','createRound',[{name:'超时测试轮次',academicYear:'2026—2027'}])
  const timeoutSession=await adminService.saveSession({...input,roundId:timeoutRound.id,title:'超时通知测试场次'})
