@@ -1,7 +1,7 @@
 import {BusinessError} from '../core/errors'
 import {read,type SqlPool,type Row} from './sql'
-import {object,integer,text,bad} from './validation'
-import type {StatisticsResult,StatisticsRow} from '../../shared/statistics'
+import {object,integer,text,date,bad} from './validation'
+import type {StatisticsResult,StatisticsRow,ProjectUsageResult,ProjectUsageRow} from '../../shared/statistics'
 import {statisticsCharts} from './statistics-charts'
 const counts="count(*) AS count,count(total_score) AS scored,count(*) FILTER(WHERE total_score>=60) AS passed,count(*) FILTER(WHERE total_score>=90) AS excellent"
 function result(r:Row):StatisticsRow {const scored=Number(r.scored);return {name:String(r.name||'全部'),count:Number(r.count),scored,passed:Number(r.passed),excellent:Number(r.excellent),passRate:scored?Number((100*Number(r.passed)/scored).toFixed(1)):null,excellentRate:scored?Number((100*Number(r.excellent)/scored).toFixed(1)):null}}
@@ -27,4 +27,24 @@ export async function statistics(pool:SqlPool,input:unknown,scopeCollege?:string
   const charts=q.includeCharts===false?undefined:await statisticsCharts(c,base,params,q)
   return {groupTotal,years,summary,groups:grouped,trend,weak,...(charts?{charts}:{})}
  })
+}
+
+type MockProjectUsage={date:string;college:string;project:string;quota:number;occupied:number;checkedIn:number}
+const mockProjectUsage:MockProjectUsage[]=[
+ {date:'2026-12-20',college:'人工智能与机器人学院',project:'50米跑',quota:60,occupied:48,checkedIn:43},
+ {date:'2026-12-20',college:'人工智能与机器人学院',project:'立定跳远',quota:60,occupied:51,checkedIn:47},
+ {date:'2026-12-20',college:'人工智能与机器人学院',project:'肺活量',quota:60,occupied:39,checkedIn:32},
+ {date:'2026-12-19',college:'人工智能与机器人学院',project:'50米跑',quota:50,occupied:44,checkedIn:40},
+ {date:'2026-12-19',college:'人工智能与机器人学院',project:'坐位体前屈',quota:50,occupied:0,checkedIn:0},
+ {date:'2026-12-18',college:'人工智能与机器人学院',project:'800米跑',quota:40,occupied:37,checkedIn:35},
+ {date:'2026-12-18',college:'人工智能与机器人学院',project:'1000米跑',quota:40,occupied:0,checkedIn:0},
+]
+export function projectUsage(input:unknown,scopeCollege?:string):ProjectUsageResult{
+ const q={...object(input)}
+ const day=q.date===undefined?null:date(q.date)
+ const project=q.project===undefined?null:text(q.project,60)
+ const selected=mockProjectUsage.filter(row=>(!scopeCollege||row.college===scopeCollege)&&(!day||row.date===day)&&(!project||row.project===project))
+ const rows:ProjectUsageRow[]=selected.map(row=>({date:row.date,college:row.college,project:row.project,quota:row.quota,occupied:row.occupied,remaining:row.quota-row.occupied,checkedIn:row.checkedIn,checkInRate:row.occupied?Number((100*row.checkedIn/row.occupied).toFixed(1)):null}))
+ const quota=rows.reduce((sum,row)=>sum+row.quota,0),occupied=rows.reduce((sum,row)=>sum+row.occupied,0),checkedIn=rows.reduce((sum,row)=>sum+row.checkedIn,0)
+ return {rows,summary:{quota,occupied,checkedIn,checkInRate:occupied?Number((100*checkedIn/occupied).toFixed(1)):null}}
 }
