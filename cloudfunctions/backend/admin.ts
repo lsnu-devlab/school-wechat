@@ -1,5 +1,6 @@
 import {notifySessionOpen} from './system-scheduler'
 import {requireCollege} from './access'
+import { campusOfCollege, isCampus } from '../../shared/campus'
 import { randomUUID } from 'node:crypto'
 import { BusinessError } from '../core/errors'
 import { transaction, read, lockSessions, lockStudent, dbNow, millis, type SqlPool, type SqlClient } from './sql'
@@ -135,6 +136,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             typeof input.location!=='string'||!input.location.trim()||input.location.trim().length>80)
             bad('请填写场次名称和测试地点，名称限50字、地点限80字')
           const title=text(input.title,50),location=text(input.location,80),day=date(input.date)
+          if(!isCampus(input.campus))bad('请选择场次所属校区')
+          const campus=input.campus
           const from=text(input.startTime,5),to=text(input.endTime,5)
           if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(to)||from>=to)bad('场次时间无效')
           const start=timestamp(day+'T'+from),end=timestamp(day+'T'+to),deadline=timestamp(input.bookingDeadline)
@@ -155,11 +158,12 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             if(Number(count.total)&&(Date.parse(String(original.start_at))!==start||Date.parse(String(original.end_at))!==end||original.location!==location))throw new BusinessError('CONFLICT','已有预约，不能修改日期、时段或地点')
             const savedColleges=(await c.query('SELECT college_id FROM fitness.session_colleges WHERE session_id=$1 ORDER BY college_id',[id])).rows.map(r=>r.college_id)
             if(Number(count.occupied)&&(JSON.stringify(savedColleges)!==JSON.stringify(collegeIds)||JSON.stringify([...(original.college_years as number[])].sort())!==JSON.stringify(collegeYears)))throw new BusinessError('CONFLICT','已有学生预约，不能修改学院或年级范围，请新建场次')
+            if(Number(count.occupied)&&String(original.campus||'')!==campus)throw new BusinessError('CONFLICT','已有学生预约，不能修改校区，请新建场次')
             if(capacity<Number(count.occupied))throw new BusinessError('CONFLICT','容量不能低于占用人数')
             roundId=String(original.round_id)
             if(input.roundId&&input.roundId!==roundId)bad('不能更换场次轮次')
-            await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
-              [id,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil)])
+            await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,campus=$10,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
+              [id,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus])
           }else{
             if(input.roundId)roundId=uuid(input.roundId)
             else{
@@ -167,8 +171,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
               if(rounds.length!==1)bad('请先创建轮次，并明确指定场次所属轮次')
               roundId=String(rounds[0].id)
             }
-            await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9)',
-              [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil)])
+            await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state,campus) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9,$11)',
+              [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus])
           }
           await c.query('UPDATE fitness.sessions SET college_years=$2,booking_open_at=$3 WHERE id=$1',[id,collegeYears,bookingOpenAt===null?null:new Date(bookingOpenAt)])
           await c.query('DELETE FROM fitness.session_colleges WHERE session_id=$1',[id])
@@ -235,7 +239,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           const ids=[...new Set(args[0].map(uuid))],patch=object(args[1]),college=text(patch.college,60),className=text(patch.className,60)
           const selected=(await c.query('SELECT id FROM fitness.students WHERE id=ANY($1::uuid[]) FOR UPDATE',[ids])).rows
           if(selected.length!==ids.length)throw new BusinessError('NOT_FOUND','部分学生已不存在')
-          await c.query('UPDATE fitness.students SET college=$2,class_name=$3,major=coalesce($4,major),version=version+1,updated_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[ids,college,className,patch.major?text(patch.major,100):null])
+          await c.query('UPDATE fitness.students SET college=$2,class_name=$3,major=coalesce($4,major),campus=CASE WHEN $5<>\'\' THEN $5 ELSE campus END,version=version+1,updated_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[ids,college,className,patch.major?text(patch.major,100):null,campusOfCollege(college)||''])
           return (await c.query('SELECT * FROM fitness.students WHERE id=ANY($1::uuid[]) ORDER BY student_no',[ids])).rows.map(student)
         })
         case 'getResultBatches':return read(pool,async c=>{

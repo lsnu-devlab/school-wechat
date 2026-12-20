@@ -8,6 +8,7 @@ import { evaluateReport } from '../../miniprogram/domain/scoring'
 import type { AdminStudent, ImportMeta, ImportPreview, ResultBatch, ResultRecord } from '../../miniprogram/admin/models'
 import type { TestItem } from '../../miniprogram/models/fitness'
 import { academicYear, bad, date, object, shanghaiDay, text, uuid, isMeasurementValue } from './validation'
+import { campusOfCollege, isCampus, type Campus } from '../../shared/campus'
 import { hash } from './crypto'
 import { dbNow, type SqlClient } from './sql'
 import { report, reportSelect, student } from './models'
@@ -36,18 +37,36 @@ function csvTable(value:unknown,headers:string[]){
   return table
 }
 export async function importStudents(c:SqlClient,value:unknown):Promise<number>{
+  if(typeof value!=='string'||Buffer.byteLength(value,'utf8')>1024*1024)bad('文件限1 MB')
   let parsed:string[][]
-  try{parsed=parseCsv(text(value,1024*1024))}catch{bad('CSV 格式错误')}
-  const hasMajor=parsed[0]?.length===7
-  const table=csvTable(value,['学号','姓名','性别','年级','学院','班级',...(hasMajor?['专业']:[])]),seen=new Set<string>()
-  for(const [index,row] of table.slice(1).entries()){
-    if(row.length!==(hasMajor?7:6)||row.slice(0,6).some(x=>!x||x.length>60)||(hasMajor&&row[6].length>100)||!/^\d{4,24}$/.test(row[0])||!['男','女'].includes(row[2])||!['1','2','3','4'].includes(row[3]))bad('第'+(index+2)+'行格式错误')
+  try{parsed=parseCsv(value)}catch{bad('CSV 格式错误')}
+  const base=['学号','姓名','性别','年级','学院','班级']
+  const header=(parsed[0]||[]).map(x=>x.trim())
+  const extras=header.slice(6)
+  const validExtras=extras.length<=2&&new Set(extras).size===extras.length&&extras.every(x=>x==='专业'||x==='校区')
+  if(parsed.length<2||parsed.length>501||header.length<6||header.slice(0,6).join(',')!==base.join(',')||!validExtras)bad('请使用对应模板，单次1至500条')
+  const majorRel=extras.indexOf('专业'),campusRel=extras.indexOf('校区')
+  const majorIdx=majorRel>=0?majorRel+6:-1,campusIdx=campusRel>=0?campusRel+6:-1,seen=new Set<string>()
+  const prepared:(string|Campus)[][]=[]
+  for(const [index,row] of parsed.slice(1).entries()){
+    const line=index+2
+    if(row.length!==header.length||row.slice(0,6).some(x=>!x||x.length>60)||(majorIdx>=0&&(row[majorIdx]||'').length>100)||!/^\d{4,24}$/.test(row[0]||'')||!['男','女'].includes(row[2])||!['1','2','3','4'].includes(row[3]))bad('第'+line+'行格式错误')
+    // 名单校区列优先；缺列或为空时按学院映射兜底；无法归属的批次整批拒绝，交学院核对。
+    const listedCampus=(campusIdx>=0?(row[campusIdx]||'').trim():'')
+    if(listedCampus&&!isCampus(listedCampus))throw new BusinessError('INVALID_ARGUMENT',`第${line}行校区无效，仅支持 海棠校区 / 苏稽校区`)
+    const campus=listCampusOrFallback(listedCampus,row[4])
+    if(!campus)throw new BusinessError('INVALID_ARGUMENT',`第${line}行无法确定校区，请补充校区列或核对学院名称`)
     if(seen.has(row[0]))throw new BusinessError('CONFLICT','文件内学号重复')
     seen.add(row[0])
+    prepared.push([row[0],row[1],row[2],row[3],row[4],row[5],majorIdx>=0?(row[majorIdx]||''):'',campus])
   }
-  for(const row of table.slice(1))await c.query('INSERT INTO fitness.students(id,student_no,name,sex,college_year,college,class_name,major) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
-    [randomUUID(),row[0],row[1],row[2]==='男'?'male':'female',Number(row[3]),row[4],row[5],row[6]||''])
-  return table.length-1
+  for(const row of prepared)await c.query('INSERT INTO fitness.students(id,student_no,name,sex,college_year,college,class_name,major,campus) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+    [randomUUID(),row[0],row[1],row[2]==='男'?'male':'female',Number(row[3]),row[4],row[5],row[6],row[7]])
+  return prepared.length
+}
+function listCampusOrFallback(listedCampus:string,college:string):Campus|null{
+  if(listedCampus&&isCampus(listedCampus))return listedCampus
+  return campusOfCollege(college)
 }
 function resultRecord(person:AdminStudent,cells:string[],meta:ImportMeta,now:number):ResultRecord{
   const female=person.sex==='female',values=cells.slice(4).map(Number)

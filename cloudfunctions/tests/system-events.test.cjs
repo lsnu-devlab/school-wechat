@@ -46,7 +46,7 @@ test('D03 三类检测去重、排除免测和未发布、定向学校本院、�
 test('D04 未来预约窗口、范围、规则停用与设置权限、事件回滚及真实送达',async t=>{
  const f=await fixture(t),day=new Date(Date.now()+48*3600000).toISOString().slice(0,10)
  const college=(await f.db.query("SELECT id FROM fitness.colleges WHERE name='甲学院'")).rows[0].id
- const s=ok(await f.api(f.school.token,'admin','saveSession',[{roundId:f.round,title:'未来开放预约',location:'体育馆',date:day,startTime:'09:00',endTime:'10:00',capacity:30,state:'open',bookingDeadline:day+'T08:00',bookingOpenAt:day+'T00:00',collegeIds:[college],collegeYears:[1]}]))
+ const s=ok(await f.api(f.school.token,'admin','saveSession',[{roundId:f.round,title:'未来开放预约',location:'体育馆',campus:'海棠校区',date:day,startTime:'09:00',endTime:'10:00',capacity:30,state:'open',bookingDeadline:day+'T08:00',bookingOpenAt:day+'T00:00',collegeIds:[college],collegeYears:[1]}]))
  assert.equal((await f.db.query('SELECT count(*) AS n FROM fitness.automation_events')).rows[0].n,0)
  await f.db.query("UPDATE fitness.sessions SET booking_open_at=clock_timestamp()-interval '1 minute' WHERE id=$1",[s.id]);await f.backend.runScheduled();await f.backend.runScheduled()
  let messages=ok(await f.api(f.student.token,'auth','getMessagePage',[{page:1,pageSize:20}]))

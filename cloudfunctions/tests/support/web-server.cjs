@@ -12,6 +12,7 @@ const {createAdminMock} = require('../../../tests/fixtures/admin/mock.ts')
 const {createBackend} = require('../../dist/.build/cloudfunctions/backend')
 const {createCrypto,hash} = require('../../dist/.build/cloudfunctions/backend/crypto')
 const {createAuthProvider}=require('./auth-provider.cjs')
+const {campusOfCollege}=require('../../dist/.build/shared/campus')
 const {evaluateReport} = require('../../../miniprogram/domain/scoring.ts')
 const key = 'cd'.repeat(32), crypto = createCrypto(key)
 let db,backend
@@ -46,8 +47,8 @@ async function reset(){
   await db.exec('BEGIN')
   for(const s of await fixture.getStudents()){
     const id=randomUUID();studentIds.set(s.id,id)
-    await db.query('INSERT INTO fitness.students(id,student_no,name,sex,college_year,college,class_name) VALUES($1,$2,$3,$4,$5,$6,$7)',
-      [id,s.studentNo,s.name,s.sex,s.collegeYear,s.college,s.className])
+    await db.query('INSERT INTO fitness.students(id,student_no,name,sex,college_year,college,class_name,campus) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [id,s.studentNo,s.name,s.sex,s.collegeYear,s.college,s.className,campusOfCollege(s.college)||''])
   }
   for(const s of await fixture.getSessions()){
     const id=randomUUID();sessionIds.set(s.id,id)

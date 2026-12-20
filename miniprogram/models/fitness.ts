@@ -7,6 +7,7 @@ export interface Student {
   studentNo: string
   college: string
   className: string
+  campus?: string
 }
 export interface TestSlot {
   id: string
@@ -17,6 +18,7 @@ export interface TestSlot {
   date: string
   time: string
   location: string
+  campus?: string
   remaining: number
   capacity: number
   status: SlotStatus

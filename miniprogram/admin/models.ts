@@ -11,6 +11,7 @@ export interface SessionInput {
   startTime: string
   endTime: string
   location: string
+  campus?: string
   capacity: number
   state: SessionState
   cancelUntil?: string
