@@ -1,6 +1,6 @@
 import {read,type SqlPool,type Row} from './sql'
 import {administrator,student,report,type Actor} from './models'
-import {requireCollege} from './access'
+import {requireCollege, collegeCampus} from './access'
 import {object,text,integer,uuid,academicYear,bad} from './validation'
 import {BusinessError} from '../core/errors'
 import type {ScoreRow} from '../../shared/score-browser'
@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto'
 const codes=['vital','sprint','reach','jump','pullup','situp','run800','run1000']
 export function createScoreBrowser(pool:SqlPool){return (actor:Actor,action:string,input:unknown)=>{
  const college=actor.access?.level==='college'?requireCollege(actor,'reports.view'):''
+ const campus=college?collegeCampus(actor):null
  if(!college)administrator(actor)
  if(college&&action==='exportStudentScorePage')requireCollege(actor,'reports.export')
  return read(pool,async c=>{
@@ -15,20 +16,20 @@ export function createScoreBrowser(pool:SqlPool){return (actor:Actor,action:stri
   if(action==='getStudentScoreClassPage'){
    if(q.college&&college&&q.college!==college)throw new BusinessError('FORBIDDEN','只能查询本院班级')
    const selectedCollege=college||(q.college?text(q.college,100):''),search=q.search?text(q.search,100):''
-   const from=" FROM fitness.students s JOIN fitness.fitness_reports f ON f.student_id=s.id JOIN fitness.result_batches b ON b.id=f.batch_id WHERE ($1='' OR s.college=$1) AND ($2='' OR position(lower($2) in lower(s.class_name))>0)"+(college?' AND b.published':'')
-   const args=[selectedCollege,search]
-   return {total:Number((await c.query('SELECT count(*) AS n FROM (SELECT s.college,s.class_name'+from+' GROUP BY s.college,s.class_name) grouped',args)).rows[0].n),items:(await c.query('SELECT s.college,s.class_name,count(DISTINCT s.id) AS students'+from+' GROUP BY s.college,s.class_name ORDER BY s.college,s.class_name LIMIT $3 OFFSET $4',[...args,size,(page-1)*size])).rows.map(r=>({id:String(r.college)+':'+String(r.class_name),college:String(r.college),className:String(r.class_name),students:Number(r.students)}))}
+   const from=" FROM fitness.students s JOIN fitness.fitness_reports f ON f.student_id=s.id JOIN fitness.result_batches b ON b.id=f.batch_id WHERE ($1='' OR s.college=$1) AND ($2='' OR position(lower($2) in lower(s.class_name))>0) AND ($3::text IS NULL OR s.campus=$3)"+(college?' AND b.published':'')
+   const args=[selectedCollege,search,campus]
+   return {total:Number((await c.query('SELECT count(*) AS n FROM (SELECT s.college,s.class_name'+from+' GROUP BY s.college,s.class_name) grouped',args)).rows[0].n),items:(await c.query('SELECT s.college,s.class_name,count(DISTINCT s.id) AS students'+from+' GROUP BY s.college,s.class_name ORDER BY s.college,s.class_name LIMIT $4 OFFSET $5',[...args,size,(page-1)*size])).rows.map(r=>({id:String(r.college)+':'+String(r.class_name),college:String(r.college),className:String(r.class_name),students:Number(r.students)}))}
   }
   if(action==='getStudentScoreBatchPage'){
    if(q.college&&college&&q.college!==college)throw new BusinessError('FORBIDDEN','只能查询本院批次')
    const selectedCollege=college||(q.college?text(q.college,100):''),search=q.search?text(q.search,100):''
-   const from=" FROM fitness.result_batches b WHERE ($1='' OR EXISTS(SELECT 1 FROM fitness.fitness_reports f JOIN fitness.students s ON s.id=f.student_id WHERE f.batch_id=b.id AND s.college=$1)) AND ($2='' OR position(lower($2) in lower(b.name))>0)"+(college?' AND b.published':'')
-   const args=[selectedCollege,search]
-   return {total:Number((await c.query('SELECT count(*) AS n'+from,args)).rows[0].n),items:(await c.query('SELECT b.id,b.name,b.test_date::text AS date,b.published'+from+' ORDER BY b.test_date DESC,b.id LIMIT $3 OFFSET $4',[...args,size,(page-1)*size])).rows}
+   const from=" FROM fitness.result_batches b WHERE ($1='' OR EXISTS(SELECT 1 FROM fitness.fitness_reports f JOIN fitness.students s ON s.id=f.student_id WHERE f.batch_id=b.id AND s.college=$1 AND ($3::text IS NULL OR s.campus=$3))) AND ($2='' OR position(lower($2) in lower(b.name))>0)"+(college?' AND b.published':'')
+   const args=[selectedCollege,search,campus]
+   return {total:Number((await c.query('SELECT count(*) AS n'+from,args)).rows[0].n),items:(await c.query('SELECT b.id,b.name,b.test_date::text AS date,b.published'+from+' ORDER BY b.test_date DESC,b.id LIMIT $4 OFFSET $5',[...args,size,(page-1)*size])).rows}
   }
   const values:unknown[]=[],filters:string[]=[]
   const param=(v:unknown)=>{values.push(v);return '$'+values.length}
-  if(college){if(q.college&&q.college!==college)throw new BusinessError('FORBIDDEN','只能查看本院成绩');filters.push('s.college='+param(college),'b.published')}
+  if(college){if(q.college&&q.college!==college)throw new BusinessError('FORBIDDEN','只能查看本院成绩');filters.push('s.college='+param(college),'b.published');if(campus)filters.push('s.campus='+param(campus))}
   else if(q.college)filters.push('s.college='+param(text(q.college,100)))
   if(q.id)filters.push('f.id='+param(uuid(q.id)))
   if(q.studentId)filters.push('f.student_id='+param(uuid(q.studentId)))
