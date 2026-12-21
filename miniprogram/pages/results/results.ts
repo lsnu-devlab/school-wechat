@@ -104,8 +104,11 @@ Component({
       const entry = this.data.retestEntry
       if (!entry.url) return
 
+      const app = getApp<IAppOption>()
       // 只有 eligible 才进入补测流程；pending 等其他可跳转状态必须清掉旧上下文，避免场次页误入补测模式。
-      getApp<IAppOption>().globalData.retestReportId = entry.retest ? (this.data.selected?.id || '') : ''
+      app.globalData.retestReportId = entry.retest ? (this.data.selected?.id || '') : ''
+      // 补测与改约互斥：从改约页切回来时必须清掉旧预约 ID，否则确认页会误走改约、改掉原预约。
+      if (entry.retest) app.globalData.bookingToChange = ''
       navigate(entry.url)
     },
     openReportPage(route: string) {

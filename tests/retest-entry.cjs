@@ -111,9 +111,11 @@ exports.run = async root => {
     const eligibleReport = report(base)
     resultsPage.setData({ selected: eligibleReport, retestEntry: getRetestEntry(eligibleReport) })
     app.globalData.retestReportId = 'stale-report'
+    app.globalData.bookingToChange = 'old-booking'
     events.length = 0
     resultsPage.openRetest()
     assert.equal(app.globalData.retestReportId, 'r1')
+    assert.equal(app.globalData.bookingToChange, '', '进补测必须清掉改约残留，否则确认页会误改原预约')
     assert.deepEqual(events, [['switchTab', routes.sessions]])
 
     const pendingReport = report({ ...base, status: 'pending', pendingBookingId: 'bk/1' })
@@ -173,9 +175,11 @@ exports.run = async root => {
     }
     detailPage.setData({ id: 'r1', retestEntry: getRetestEntry(eligibleReport) })
     app.globalData.retestReportId = ''
+    app.globalData.bookingToChange = 'old-booking'
     events.length = 0
     detailPage.openRetest()
     assert.equal(app.globalData.retestReportId, 'r1')
+    assert.equal(app.globalData.bookingToChange, '', '详情页进补测同样要清改约残留')
     assert.deepEqual(events, [['switchTab', routes.sessions]])
 
     detailPage.setData({ id: 'r1', retestEntry: getRetestEntry(pendingReport) })
@@ -199,7 +203,13 @@ exports.run = async root => {
     sessionsPage.selectSlot({ currentTarget: { dataset: { id: 'slot/1' } } })
     assert.deepEqual(events, [['navigateTo', routes.confirm + '?id=slot%2F1&retest=1&reportId=report%2F1']])
 
-    sessionsPage.setData({ retestReportId: '' })
+    // 防御：两个上下文意外并存时，补测模式优先，绝不拼 bookingId（否则确认页走改约改掉原预约）。
+    sessionsPage.setData({ bookingId: 'bk/old', retestReportId: 'report/1' })
+    events.length = 0
+    sessionsPage.selectSlot({ currentTarget: { dataset: { id: 'slot/1' } } })
+    assert.deepEqual(events, [['navigateTo', routes.confirm + '?id=slot%2F1&retest=1&reportId=report%2F1']], '补测模式不得携带改约 ID')
+
+    sessionsPage.setData({ bookingId: '', retestReportId: '' })
     events.length = 0
     sessionsPage.selectSlot({ currentTarget: { dataset: { id: 'slot/1' } } })
     assert.deepEqual(events, [['navigateTo', routes.confirm + '?id=slot%2F1']], '普通预约 URL 不应多出补测参数')
@@ -246,6 +256,17 @@ exports.run = async root => {
     normalConfirm.onLoad({ id: 'slot/1' })
     assert.equal(normalConfirm.data.retest, false)
     assert.equal(normalConfirm.data.retestReportId, '')
+
+    // 反向互斥：从预约详情点改约时，必须清掉补测残留，避免场次页误入补测模式。
+    const detailBookingPage = loadComponent('../miniprogram/pages/booking-detail/booking-detail.ts')
+    detailBookingPage.setData({ id: 'bk/old', booking: { actions: { reschedule: true } } })
+    app.globalData.retestReportId = 'report/1'
+    app.globalData.bookingToChange = ''
+    events.length = 0
+    detailBookingPage.reschedule()
+    assert.equal(app.globalData.retestReportId, '', '改约入口应清掉补测残留')
+    assert.equal(app.globalData.bookingToChange, 'bk/old')
+    assert.deepEqual(events, [['switchTab', routes.sessions]])
   } finally {
     restoreGlobal('getApp', oldGetApp)
     restoreGlobal('getCurrentPages', oldGetPages)

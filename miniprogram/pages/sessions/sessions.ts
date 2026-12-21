@@ -55,7 +55,9 @@ Component({
       if(!slot || slot.status!=='open' || slot.remaining<=0 || (this.data.bookingId && id===this.data.booking?.slotId)) return
       // 补测上下文只通过 URL 交给确认页，不塞进 createBooking 请求体（后端入参白名单保持不变）。
       const retest=this.data.retestReportId?'&retest=1&reportId='+encodeURIComponent(this.data.retestReportId):''
-      wx.navigateTo({url:routes.confirm+'?id='+encodeURIComponent(id)+(this.data.bookingId?'&bookingId='+encodeURIComponent(this.data.bookingId):'')+retest})
+      // 两种模式互斥：补测模式下绝不拼 bookingId，否则确认页会误走改约、改掉原预约。
+      const booking=!this.data.retestReportId&&this.data.bookingId?'&bookingId='+encodeURIComponent(this.data.bookingId):''
+      wx.navigateTo({url:routes.confirm+'?id='+encodeURIComponent(id)+booking+retest})
     },
     myBooking() { wx.navigateTo({url:this.data.booking?routes.booking+'?id='+encodeURIComponent(this.data.booking.id):routes.bookings}) },
     guide() { wx.navigateTo({url:routes.guide}) },

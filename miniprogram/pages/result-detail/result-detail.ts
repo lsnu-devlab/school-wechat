@@ -19,8 +19,11 @@ Component({
     openRetest() {
       const entry = this.data.retestEntry
       if (!entry.url) return
+      const app = getApp<IAppOption>()
       // 与成绩页一致：进入补测流程时写入，跳到其他预约页前清空。
-      getApp<IAppOption>().globalData.retestReportId = entry.retest ? this.data.id : ''
+      app.globalData.retestReportId = entry.retest ? this.data.id : ''
+      // 补测与改约互斥：清掉改约残留，避免确认页误把补测当成改约、改掉原预约。
+      if (entry.retest) app.globalData.bookingToChange = ''
       navigate(entry.url)
     },
     go(event: WechatMiniprogram.TouchEvent) {
