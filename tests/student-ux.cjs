@@ -102,13 +102,14 @@ exports.run = async () => {
     const detail=component('../miniprogram/pages/booking-detail/booking-detail.ts');detail.setData({usableCode:true});detail.openCode();assert.equal(detail.data.codePopup,true);detail.closeCode();assert.equal(detail.data.codePopup,false);
     assert.equal(cancelReasonText('timeout'),'超时未到场');assert.equal(cancelReasonText('场地维护，场次取消'),'场地维护，场次取消');assert.equal(cancelReasonText(undefined),'','取消原因缺省不显示');
     const messages=component('../miniprogram/pages/messages/messages.ts');
+    app.globalData.bookingToChange='stale';
     messages.setData({detail:{destination:{page:'sessions',action:'rebook',bookingId:'bk-42'}}});messages.openContext();
-    assert.equal(app.globalData.bookingToChange,'bk-42','重新预约须携带改约上下文进入场次列表');
+    assert.equal(app.globalData.bookingToChange,'','带 bookingId 的重新预约也须清掉旧改约信息，直接选新场次');
     assert(navigated.some(u=>(typeof u==='string'?u:u.url||'').includes('/pages/sessions/sessions')),'重新预约须跳到场次列表');
+    app.globalData.bookingToChange='stale';messages.setData({detail:{destination:{page:'sessions',action:'rebook'}}});messages.openContext();
+    assert.equal(app.globalData.bookingToChange,'','无 bookingId 的重新预约同样清掉陈旧改约上下文');
     app.globalData.bookingToChange='';messages.setData({detail:{destination:{page:'sessions'}}});messages.openContext();
     assert.equal(app.globalData.bookingToChange,'','普通通知跳转不应污染改约上下文');
-    app.globalData.bookingToChange='stale';messages.setData({detail:{destination:{page:'sessions',action:'rebook'}}});messages.openContext();
-    assert.equal(app.globalData.bookingToChange,'','无 bookingId 的重新预约应清掉陈旧改约上下文');
     const bookings=component('../miniprogram/pages/bookings/bookings.ts');
     const { studentQueryService }=require('../miniprogram/services/student-query.service.ts');
     const savedBookings=studentQueryService.bookings;
