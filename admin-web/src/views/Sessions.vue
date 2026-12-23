@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmergencyCancellation from '../components/EmergencyCancellation.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import { onDeactivated } from 'vue'
 onDeactivated(() => {
@@ -17,6 +18,7 @@ import type {
 } from '../services/admin'
 import { stateText } from '../../../miniprogram/admin/labels'
 import { toDateKey } from '../../../miniprogram/utils/booking-view'
+import { CAMPUSES, CAMPUS_LOCATIONS } from '../../../shared/campus'
 import { useResource, useMutation } from '../composables/resource'
 import ResourceError from '../components/ResourceError.vue'
 
@@ -31,6 +33,10 @@ async function saveWindow(){if(await run(()=>managementService.setExemptWindow({
 const roundVisible=ref(false),roundForm=reactive({name:'',academicYear:'',sequence:1})
 async function createRound(){if(await run(()=>managementService.createRound(roundForm))){roundVisible.value=false;await refreshRounds()}}
 const { busy, actionError, run } = useMutation()
+function onCampus(value: unknown) {
+  const campus = typeof value === 'string' ? value : ''
+  if (campus && campus in CAMPUS_LOCATIONS) form.location = CAMPUS_LOCATIONS[campus as keyof typeof CAMPUS_LOCATIONS]
+}
 const search = ref(''),
   state = ref('all'),
   date = ref(''),
@@ -49,6 +55,7 @@ function initial(): SessionInput {
     date,
     startTime: '14:00',
     endTime: '16:00',
+    campus: '',
     location: '',
     capacity: 30,
     state: 'open',
@@ -60,7 +67,10 @@ const form = reactive(initial())
 const filtered=computed(()=>data.value.items)
 const pagination=computed(()=>({current:current.value,pageSize:20,total:data.value.total,showPageSize:false}))
 function changePage(value:{current:number}){current.value=value.current;void refresh()}
+const selectedSessions=ref<string[]>([])
 const columns = [
+  {colKey:'row-select',type:'multiple' as const,width:48},
+  { colKey:'campus',title:'校区',width:110 },
   { colKey:'scope',title:'适用学院 / 年级',width:230 },
   { colKey: 'title', title: '场次名称', width: 220 },
   { colKey: 'date', title: '日期 / 时段', width: 200 },
@@ -140,6 +150,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
       <p class="subtitle">安排测试时间、地点和容量，统一维护开放状态</p>
     </div>
     <div class="heading-actions">
+      <EmergencyCancellation :sessions="filtered.filter(row=>selectedSessions.includes(row.id))" @done="selectedSessions=[];refresh()"/>
       <t-button variant="outline" @click="roundVisible=true;actionError=''">新建轮次</t-button>
       <t-button theme="primary" @click="open()">
         <template #icon><AddIcon /></template>新建场次
@@ -175,6 +186,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
     </div>
     <div class="table-wrap">
       <t-table
+        v-model:selected-row-keys="selectedSessions"
         row-key="id"
         :data="filtered"
         :columns="columns"
@@ -286,7 +298,11 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
             :disabled="!!editing?.booked"
         /></t-form-item>
       </div>
-      <t-form-item label="测试地点" required-mark
+      <t-form-item label="所属校区" required-mark
+        ><t-select v-model="form.campus" placeholder="请选择校区" :disabled="!!editing?.booked" @change="onCampus"
+          ><t-option v-for="campus in CAMPUSES" :key="campus" :value="campus" :label="campus" /></t-select
+        ></t-form-item
+      ><t-form-item label="测试地点" required-mark
         ><t-input
           v-model="form.location"
           :maxlength="80"

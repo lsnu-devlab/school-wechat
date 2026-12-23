@@ -7,6 +7,7 @@ export interface Student {
   studentNo: string
   college: string
   className: string
+  campus?: string
 }
 export interface TestSlot {
   id: string
@@ -17,6 +18,7 @@ export interface TestSlot {
   date: string
   time: string
   location: string
+  campus?: string
   remaining: number
   capacity: number
   status: SlotStatus
@@ -36,6 +38,7 @@ export interface Booking {
   statusText: string
   credential: string
   notice: string
+  emergencyReason?: string
   cancelReason?: 'timeout'
   cancelRemaining?: number
   startAt?: string
@@ -140,4 +143,3 @@ export interface ResultService {
   getReports(query?: ResultQuery): Promise<FitnessReport[]>
   getReport(id: string): Promise<FitnessReport>
 }
-

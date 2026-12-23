@@ -17,8 +17,13 @@ export const adminService: AdminService = {
   previewImport: (csv, meta) => callCloud('admin', 'previewImport', [csv, meta]),
   confirmImport: token => callCloud('admin', 'confirmImport', [token]),
 }
+interface EmergencySelection {sessionIds:string[]; reason:string}
+export interface EmergencyPreview {token:string; sessionCount:number; bookingCount:number; studentCount:number}
+export const emergencyCancellationService={
+  preview:(input:EmergencySelection)=>callCloud<EmergencyPreview>('admin','previewEmergencyCancellation',[input]),
+  confirm:(input:EmergencySelection & {token:string;requestId:string})=>callCloud<EmergencyPreview>('admin','confirmEmergencyCancellation',[input]),
+}
 export type {
   AdminStudent, AdminSession, AdminBooking, SessionInput, SessionState,
   ResultBatch, ResultRecord, ImportPreview,
 } from '../../../miniprogram/admin/models'
-

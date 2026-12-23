@@ -1,18 +1,23 @@
+import { startRefresh, stopRefresh } from '../../utils/page-refresh'
 import { navigate, routes } from '../../utils/navigation'
 import { loadResource, invalidateResource } from '../../utils/resource'
 import type { Booking } from '../../models/fitness'
 import {studentQueryService} from '../../services/student-query.service'
 Component({
-  data: { loading: true, error: '', routes, bookings: [] as Booking[], visibleBookings: [] as Booking[], page:1,total:0,pageSize:20,status: 'active' },
+  data: { loading: true, refreshing:false, error: '', routes, bookings: [] as Booking[], visibleBookings: [] as Booking[], page:1,total:0,pageSize:20,status: 'active' },
   methods: {
     onLoad(query: Record<string, string>) {
       void query
     },
-    onShow() { void this.refresh() },
-    onUnload() { invalidateResource(this) },
-    async refresh() {
+    onShow() {
+      void this.refresh()
+      startRefresh(this,()=>{if(!this.data.loading&&!this.data.refreshing&&this.data.visibleBookings.some(b=>b.status==='reserved'))void this.refresh(true)})
+    },
+    onHide() { stopRefresh(this);invalidateResource(this) },
+    onUnload() { stopRefresh(this);invalidateResource(this) },
+    async refresh(quiet=false) {
       await loadResource(this, () => studentQueryService.bookings(this.data.page,this.data.status),
-        (value) => this.setData(value), (result) => ({bookings:result.items,visibleBookings:result.items,total:result.total}))
+        (value) => this.setData(value), (result) => ({bookings:result.items,visibleBookings:result.items,total:result.total}),{silent:quiet===true})
     },
     filter(rows: Booking[], status: string) {
       return status === 'all' ? rows : rows.filter(row => ['reserved', 'checked_in', 'entered'].includes(row.status))
@@ -30,4 +35,3 @@ Component({
     
   },
 })
-

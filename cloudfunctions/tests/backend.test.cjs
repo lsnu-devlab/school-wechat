@@ -172,8 +172,8 @@ test('超管唯一且学校不能停用、重置密码或重新关联超管',asy
  await assert.rejects(f.db.query("INSERT INTO fitness.admin_roles(account_id,role) VALUES($1,'super_administrator')",[other.id]),/unique/i)
 })
 const sessionInput=()=>({title:'集成测试场次',date:futureDay(),startTime:'09:00',endTime:'10:00',
-  location:'测试地点',capacity:1,state:'open',bookingDeadline:futureDay()+'T08:00'})
-const studentCsv='学号,姓名,性别,年级,学院,班级\n000001,测试甲,男,1,测试学院,测试班'
+  location:'测试地点',campus:'海棠校区',capacity:1,state:'open',bookingDeadline:futureDay()+'T08:00'})
+const studentCsv='学号,姓名,性别,年级,学院,班级,校区\n000001,测试甲,男,1,测试学院,测试班,海棠校区'
 
 test('体测统计同学年去重、排除未发布、空值不计比例，筛选和权限受控',async t=>{
  const f=await fixture(t),admin=await login(f),person=await roster(f,admin.accessToken)
@@ -324,7 +324,7 @@ test('预约分页在数据库限制读取量，学生信息批量装配且筛�
  const first=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20}],admin.accessToken))
  assert.equal(first.total,25);assert.equal(first.items.length,20)
  assert.equal(queries.filter(sql=>sql.startsWith('SELECT * FROM fitness.students')).length,1)
- assert(queries.some(sql=>sql.includes('LIMIT $5 OFFSET $6')))
+ assert(queries.some(sql=>sql.includes('LIMIT $6 OFFSET $7')))
  const next=ok(await f.api('admin','getBookingPage',[{page:2,pageSize:20}],admin.accessToken))
  assert.equal(next.items.length,5);assert(next.items.every(row=>!first.items.some(old=>old.id===row.id)))
  const filtered=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,search:'900024',attendance:'pending'}],admin.accessToken))
@@ -433,7 +433,7 @@ test('真实 SQL 预约、幂等、名额与改约、取消、学生归属查询
 })
 test('名单导入整批回滚，重复学号拦截；学生批量更新及管理分页来自数据库',async t=>{
   const f=await fixture(t), admin=await login(f)
-  error(await f.api('admin','importStudents',[studentCsv+'\n000001,重复,男,1,测试学院,测试班'],admin.accessToken),'CONFLICT')
+  error(await f.api('admin','importStudents',[studentCsv+'\n000001,重复,男,1,测试学院,测试班,海棠校区'],admin.accessToken),'CONFLICT')
   assert.deepEqual(ok(await f.api('admin','getStudents',[],admin.accessToken)),[])
   const student=await roster(f,admin.accessToken)
   const updated=ok(await f.api('admin','updateStudents',[[student.id],{college:'新学院',className:'新班级'}],admin.accessToken))

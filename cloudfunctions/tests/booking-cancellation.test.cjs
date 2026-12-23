@@ -40,7 +40,7 @@ async function setup(t) {
       await db.query("INSERT INTO fitness.student_bindings(id,account_id,student_id,verification_method) VALUES($1,$2,$3,'test-fixture')",[randomUUID(),id,studentId])
     }
     const {accessToken}=ok(await backend.dispatch('auth',{action:'login',args:[username,password]}))
-    return (action,...args)=>backend.dispatch(action.startsWith('getMessage')?'auth':staff?'checkin':'appointment',{action,args,accessToken})
+    return (action,...args)=>backend.dispatch(action.includes('EmergencyCancellation')?'admin':action.startsWith('getMessage')?'auth':staff?'checkin':'appointment',{action,args,accessToken})
   }
   async function round() {
     const id=randomUUID()
@@ -73,6 +73,9 @@ test('自主取消三次后拦截第四次，同请求重放只扣一次，工�
   const staffCancelled=ok(await reserve(student,slotId))
   const checkinRow=ok(await staff('findCredential',staffCancelled.credential))
   assert.equal(ok(await staff('changeBooking',staffCancelled.id,'cancel',checkinRow.version)).status,'cancelled')
+  const staffNotice=ok(await student('getMessagePage',{page:1,pageSize:20})).items.find(n=>n.title==='体测预约已取消，请重新预约')
+  assert.equal(staffNotice.destination.page,'sessions')
+  assert.equal(staffNotice.destination.action,'rebook')
   for (let remaining=3;remaining>0;remaining--) {
     const current=ok(await reserve(student,slotId))
     assert.equal(ok(await student('getBooking',current.id)).cancelRemaining,remaining)
@@ -159,4 +162,45 @@ test('超时立即释放补位名额，旧码失效，补位可签到且定时�
   assert.equal((await backend.runScheduled()).expiredBookings,0)
   const receipt=await db.query("SELECT status,recipients FROM fitness.automation_events WHERE event_key=$1",['booking-timeout:'+renewed.id])
   assert.deepEqual(receipt.rows,[{status:'delivered',recipients:1}])
+})
+
+test('停办仅取消选中场次待签到预约，学校消息通知本人自行重约',async t=>{
+  const {db,login,round,slot}=await setup(t)
+  const admin=await login('cancel-admin',true),student=await login('affected'),peer=await login('signed')
+  const firstRound=await round(),start=Date.now()+120*minute
+  const a=await slot(firstRound,start,2),b=await slot(await round(),start),other=await slot(firstRound,start)
+  const one=ok(await reserve(student,a)),two=ok(await reserve(student,b))
+  const input={sessionIds:[a,b],reason:'场地维修'}
+  const preview=()=>admin('previewEmergencyCancellation',input)
+  assert.equal((await student('previewEmergencyCancellation',input)).error.code,'FORBIDDEN')
+  const before=ok(await preview())
+  const signed=ok(await reserve(peer,a))
+  const confirm=p=>({...input,token:p.token,requestId:randomUUID()})
+  assert.equal((await admin('confirmEmergencyCancellation',confirm(before))).error.code,'VERSION_CONFLICT')
+  assert.equal(ok(await student('getBooking',one.id)).status,'reserved')
+  await db.query("UPDATE fitness.bookings SET status='checked_in',checked_in_at=now(),checked_in_by=(SELECT id FROM fitness.accounts WHERE subject='cancel-admin') WHERE id=$1",[signed.id])
+  const p=ok(await preview()),request=confirm(p)
+  assert.equal(p.studentCount,1)
+  assert.equal(p.bookingCount,2)
+  assert.deepEqual(ok(await admin('confirmEmergencyCancellation',request)),p)
+  assert.deepEqual(ok(await admin('confirmEmergencyCancellation',request)),p)
+  for(const old of [one,two]){
+    const row=ok(await student('getBooking',old.id))
+    assert.equal(row.status,'cancelled')
+    assert.equal(row.emergencyReason,input.reason)
+    assert.equal(row.cancelRemaining,3)
+    assert.equal(row.credential,'')
+  }
+  assert.equal(ok(await peer('getBooking',signed.id)).status,'checked_in')
+  assert.equal(ok(await student('getSlot',a)).status,'closed')
+  assert.equal(ok(await student('getSlot',a)).remaining,1)
+  assert.equal(ok(await student('getBookingPage',{page:1,pageSize:10,status:'active'})).total,0)
+  const page={page:1,pageSize:20},notices=ok(await student('getMessagePage',page)).items.filter(n=>n.title.includes('停办'))
+  assert.equal(notices.length,1)
+  assert.match(notices[0].body,/场地维修/)
+  assert.equal(notices[0].destination.action,'rebook')
+  assert.equal(notices[0].destination.page,'sessions')
+  assert.equal((await peer('getMessage',notices[0].id)).error.code,'NOT_FOUND')
+  assert.equal(ok(await reserve(student,other)).status,'reserved')
+  assert.equal(ok(await student('getBooking',one.id)).emergencyReason,input.reason)
 })

@@ -16,17 +16,18 @@ export function createQueryPages(pool:SqlPool,decrypt:(value:string)=>string){
   const rows=(await c.query(reportSelect+filter+' ORDER BY b.test_date DESC,f.updated_at DESC,f.id DESC LIMIT $2 OFFSET $3',[person,q.pageSize,(q.page-1)*q.pageSize])).rows
   return {...q,total,items:rows.map(r=>({id:String(r.id),academicYear:r.academic_year_start+'—'+(Number(r.academic_year_start)+1),batch:String(r.batch_name),date:String(r.test_date).slice(0,10),updatedAt:new Date(String(r.updated_at)).toISOString(),totalScore:r.total_score===null?null:Number(r.total_score),grade:String(r.grade||'待评定'),items:[]}))}
  })},
- sessionOptions(value:unknown){const q=query(value);return read(pool,async c=>{
-  const total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions')).rows[0].n)
-  const rows=(await c.query("SELECT id,title,(start_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date,to_char(start_at AT TIME ZONE 'Asia/Shanghai','HH24:MI') AS start,to_char(end_at AT TIME ZONE 'Asia/Shanghai','HH24:MI') AS end FROM fitness.sessions ORDER BY start_at DESC,id LIMIT $1 OFFSET $2",[q.pageSize,(q.page-1)*q.pageSize])).rows
+ sessionOptions(value:unknown,campus?:string|null){const q=query(value);return read(pool,async c=>{
+  const where=campus?" WHERE (s.campus=$1 OR s.campus='')":'',base=campus?[campus]:[],n=base.length
+  const total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+where,base)).rows[0].n)
+  const rows=(await c.query("SELECT s.id,s.title,(s.start_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date,to_char(s.start_at AT TIME ZONE 'Asia/Shanghai','HH24:MI') AS start,to_char(s.end_at AT TIME ZONE 'Asia/Shanghai','HH24:MI') AS end FROM fitness.sessions s"+where+' ORDER BY s.start_at DESC,s.id LIMIT $'+(n+1)+' OFFSET $'+(n+2),[...base,q.pageSize,(q.page-1)*q.pageSize])).rows
   return {...q,total,items:rows.map(r=>({id:String(r.id),title:String(r.title),date:String(r.date),startTime:String(r.start),endTime:String(r.end)}))}
  })},
- workbench(value:unknown){const q=query(value);return read(pool,async c=>{
+ workbench(value:unknown,campus?:string|null){const q=query(value);return read(pool,async c=>{
   const day=String((await c.query("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date::text AS day")).rows[0].day)
-  const filter=" WHERE s.start_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Shanghai')"
-  const total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+filter,[day])).rows[0].n)
-  const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at,s.id LIMIT $2 OFFSET $3',[day,q.pageSize,(q.page-1)*q.pageSize])).rows
-  const counts=(await c.query("SELECT coalesce(sum(a.occupied_count),0) AS booked,coalesce(sum(a.checked_in_count),0) AS signed FROM fitness.sessions s JOIN fitness.session_attendance a ON a.session_id=s.id WHERE s.start_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND s.start_at<(($1::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')",[day])).rows[0]
+  const filter=" WHERE s.start_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Shanghai')"+(campus?" AND (s.campus=$2 OR s.campus='')":''),value=campus?[day,campus]:[day],n=value.length
+  const total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+filter,value)).rows[0].n)
+  const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at,s.id LIMIT $'+(n+1)+' OFFSET $'+(n+2),[...value,q.pageSize,(q.page-1)*q.pageSize])).rows
+  const counts=(await c.query("SELECT coalesce(sum(a.occupied_count),0) AS booked,coalesce(sum(a.checked_in_count),0) AS signed FROM fitness.sessions s JOIN fitness.session_attendance a ON a.session_id=s.id WHERE s.start_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND s.start_at<(($1::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')"+(campus?" AND (s.campus=$2 OR s.campus='')":''),value)).rows[0]
   return {...q,total,day,items:rows.map(adminSession),counts:{booked:Number(counts.booked),checkedIn:Number(counts.signed)}}
  })}
  }

@@ -9,6 +9,7 @@ import type { AccountPage, SchoolAccount } from '../../shared/administration'
 import { createLoginLimit } from './login-limit'
 import { loadAccess } from './access'
 import { collegePermissions, type CollegePermission } from '../../shared/access'
+import { campusOfCollege, isCampus, type Campus } from '../../shared/campus'
 
 export function schoolUsername(value:unknown):string {
   const username=text(value,24)
@@ -28,13 +29,20 @@ export function createAuth(pool:SqlPool,scope:string,provider:AuthProvider) {
     if(role!==null&&(typeof role!=='string'||!['administrator','college_administrator','checkin_staff'].includes(role)))bad('管理角色无效')
     if(role!=='college_administrator') {
       if(value.college || (Array.isArray(value.permissions)&&value.permissions.length))bad('仅学院管理员可以设置学院范围')
-      return {role,college:null,permissions:[] as CollegePermission[]}
+      if(role!=='checkin_staff' && value.campus!==undefined && value.campus!==null && value.campus!=='')bad('仅现场签到人员可以设置负责校区')
+      let campus:Campus|null=null
+      if(role==='checkin_staff' && value.campus!==undefined && value.campus!==null && value.campus!=='') {
+        if(!isCampus(value.campus))bad('请选择有效的负责校区')
+        campus=value.campus
+      }
+      return {role,college:null,permissions:[] as CollegePermission[],campus}
     }
     const college=text(value.college,60)
+    if(value.campus!==undefined && value.campus!==null && value.campus!=='')bad('学院校区由学院对应关系确定')
     if(!Array.isArray(value.permissions)||value.permissions.some(p=>!collegePermissions.includes(p as CollegePermission)))bad('请选择有效的学院权限')
     const permissions=[...new Set(value.permissions)] as CollegePermission[]
     if(permissions.includes('reports.export')&&!permissions.includes('reports.view'))bad('导出成绩必须同时具有查看成绩权限')
-    return {role,college,permissions}
+    return {role,college,permissions,campus:null as Campus|null}
   }
   async function validateCollege(c:SqlClient,college:string|null) {
     if(college && !(await c.query('SELECT 1 FROM fitness.colleges WHERE name=$1 FOR SHARE',[college])).rows.length)bad('请选择学院管理中已有的学院')
@@ -124,7 +132,7 @@ export function createAuth(pool:SqlPool,scope:string,provider:AuthProvider) {
             disabled:Boolean(r.disabled),version:Number(r.version),studentId:r.student_id?String(r.student_id):null,
             studentNo:r.student_no?String(r.student_no):null,studentName:r.name?String(r.name):null,roles,
             access:roles.includes('college_administrator')&&!roles.some(role=>['administrator','super_administrator'].includes(role))?
-              {level:'college',college:college?String(college.college):null,permissions:college?college.permissions as CollegePermission[]:[]}:
+              {level:'college',college:college?String(college.college):null,campus:campusOfCollege(college?String(college.college):null),permissions:college?college.permissions as CollegePermission[]:[]}:
               await loadAccess(c,{accountId:String(r.id),roles})})
         }
         return {items,total,page,pageSize}
@@ -144,9 +152,11 @@ export function createAuth(pool:SqlPool,scope:string,provider:AuthProvider) {
         if(!grant.role&&!bound)bad('未关联学生的账号须保留一个管理角色；撤销访问可清空学院权限或停用账号')
         await validateCollege(c,grant.college)
         await c.query('DELETE FROM fitness.college_access WHERE account_id=$1',[id])
+        await c.query('DELETE FROM fitness.staff_campuses WHERE account_id=$1',[id])
         await c.query('DELETE FROM fitness.admin_roles WHERE account_id=$1',[id])
         if(grant.role)await c.query('INSERT INTO fitness.admin_roles(account_id,role,granted_by) VALUES($1,$2,$3)',[id,grant.role,actor.accountId])
         if(grant.college)await c.query('INSERT INTO fitness.college_access(account_id,college,permissions) VALUES($1,$2,$3)',[id,grant.college,grant.permissions])
+        if(grant.campus)await c.query('INSERT INTO fitness.staff_campuses(account_id,campus,granted_by) VALUES($1,$2,$3)',[id,grant.campus,actor.accountId])
         await c.query('UPDATE fitness.accounts SET version=version+1 WHERE id=$1',[id])
         await c.query("INSERT INTO fitness.admin_events(id,actor_id,action,target_id) VALUES($1,$2,'set_account_access',$3)",[randomUUID(),actor.accountId,id])
         return {id,version:version+1}
@@ -214,6 +224,10 @@ export function createAuth(pool:SqlPool,scope:string,provider:AuthProvider) {
             const saved=(await c.query('SELECT college,permissions FROM fitness.college_access WHERE account_id=$1',[existing.id])).rows[0]
             if(saved?.college!==grant.college||JSON.stringify([...(saved.permissions as string[])].sort())!==JSON.stringify([...grant.permissions].sort()))throw new BusinessError('CONFLICT','待预录账号的学院权限不同')
           }
+          if(grant.role==='checkin_staff'&&grant.campus){
+            const saved=(await c.query('SELECT campus FROM fitness.staff_campuses WHERE account_id=$1',[existing.id])).rows[0]
+            if(saved?.campus!==grant.campus)throw new BusinessError('CONFLICT','待预录账号的负责校区不同')
+          }
           return String(existing.id)
         }
         const accountId=randomUUID()
@@ -221,6 +235,7 @@ export function createAuth(pool:SqlPool,scope:string,provider:AuthProvider) {
         if(person)await c.query("INSERT INTO fitness.student_bindings(id,account_id,student_id,verified_by,verification_method) VALUES($1,$2,$3,$4,'roster_provisioned')",[randomUUID(),accountId,person,actor.accountId])
         if(role)await c.query('INSERT INTO fitness.admin_roles(account_id,role,granted_by) VALUES($1,$2,$3)',[accountId,role,actor.accountId])
         if(grant.college)await c.query('INSERT INTO fitness.college_access(account_id,college,permissions) VALUES($1,$2,$3)',[accountId,grant.college,grant.permissions])
+        if(grant.campus)await c.query('INSERT INTO fitness.staff_campuses(account_id,campus,granted_by) VALUES($1,$2,$3)',[accountId,grant.campus,actor.accountId])
         return accountId
       })
       const remote=await provider.ensureUser({uid:id,username,password})

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {read,transaction,type SqlClient,type SqlPool,type Row} from './sql'
 import {type Actor,studentId} from './models'
-import {requireCollege} from './access'
+import {requireCollege, collegeCampus} from './access'
 import {BusinessError} from '../core/errors'
 import {object,integer,text,uuid,academicYear,bad} from './validation'
 
@@ -24,6 +24,7 @@ export function archivesApi(pool:SqlPool){return async(actor:Actor,action:string
  const level=actor.access?.level
  if(!['school','college','student'].includes(level||''))throw new BusinessError('FORBIDDEN','当前身份不能访问体质档案')
  const college=level==='college'?requireCollege(actor,action==='exportArchivePage'?'reports.export':'reports.view'):'',person=level==='student'?studentId(actor):null
+ const campus=level==='college'?collegeCampus(actor):null
  if(action==='exportArchivePage'&&level==='college')requireCollege(actor,'reports.view')
  if(action==='archiveAcademicYear'){
   if(level!=='school')throw new BusinessError('FORBIDDEN','仅学校管理员可生成学年归档')
@@ -38,8 +39,8 @@ export function archivesApi(pool:SqlPool){return async(actor:Actor,action:string
  }
  const build=(q:Record<string,unknown>)=>{
   if(college&&q.college&&q.college!==college)throw new BusinessError('FORBIDDEN','不能查询其他学院档案')
-  const v:unknown[]=[college||(q.college?text(q.college,60):''),person,q.year?academicYear(q.year):null,q.search?text(q.search,100):'',q.className?text(q.className,100):'']
-  let where=" WHERE ($1='' OR s.college=$1) AND ($2::uuid IS NULL OR a.student_id=$2) AND ($3::int IS NULL OR r.academic_year_start=$3) AND ($4='' OR position($4 in a.student_no||a.student_name)>0) AND ($5='' OR a.class_name=$5)"
+  const v:unknown[]=[college||(q.college?text(q.college,60):''),person,q.year?academicYear(q.year):null,q.search?text(q.search,100):'',q.className?text(q.className,100):'',campus||null]
+  let where=" WHERE ($1='' OR s.college=$1) AND ($2::uuid IS NULL OR a.student_id=$2) AND ($3::int IS NULL OR r.academic_year_start=$3) AND ($4='' OR position($4 in a.student_no||a.student_name)>0) AND ($5='' OR a.class_name=$5) AND ($6::text IS NULL OR s.campus=$6)"
   if(college)where+=' AND s.college=$1'
   if(person||college)where+=' AND b.published'
   return {v,where}
@@ -51,19 +52,19 @@ export function archivesApi(pool:SqlPool){return async(actor:Actor,action:string
   const q=object(input),page=integer(q.page,1,100000),size=integer(q.pageSize,1,100),{v,where}=build(q)
   const history=action==='getArchiveVersionPage'
   if(history){v.push(uuid(q.reportId))}
-  const extra=history?' AND a.report_id=$6':" AND NOT EXISTS(SELECT 1 FROM fitness.archive_records newer JOIN fitness.archive_releases nr ON nr.id=newer.release_id WHERE newer.report_id=a.report_id AND nr.batch_version>r.batch_version)"
+  const extra=history?' AND a.report_id=$7':" AND NOT EXISTS(SELECT 1 FROM fitness.archive_records newer JOIN fitness.archive_releases nr ON nr.id=newer.release_id WHERE newer.report_id=a.report_id AND nr.batch_version>r.batch_version)"
   const total=Number((await c.query('SELECT count(*) AS n'+from+where+extra,v)).rows[0].n)
   return {total,items:(await c.query('SELECT '+columns+(action==='exportArchivePage'?',a.payload':'')+from+where+extra+' ORDER BY r.created_at DESC,a.id LIMIT $'+(v.length+1)+' OFFSET $'+(v.length+2),[...v,size,(page-1)*size])).rows.map(dto)}
  })
  if(action==='getArchiveDetail')return read(pool,async c=>{
   const q=object(input),{v,where}=build({}),id=uuid(q.id)
-  const row=(await c.query('SELECT '+columns+',a.payload'+from+where+' AND a.id=$6',[...v,id])).rows[0]
+  const row=(await c.query('SELECT '+columns+',a.payload'+from+where+' AND a.id=$7',[...v,id])).rows[0]
   if(!row)throw new BusinessError('NOT_FOUND','档案不存在或不在可查看范围')
   return dto(row)
  })
  if(action==='getArchiveChangePage')return read(pool,async c=>{
   const q=object(input),page=integer(q.page,1,100000),size=integer(q.pageSize,1,100),{v,where}=build({}),id=uuid(q.reportId)
-  if(!(await c.query('SELECT a.id'+from+where+' AND a.report_id=$6 LIMIT 1',[...v,id])).rows.length)throw new BusinessError('NOT_FOUND','档案不存在或不在可查看范围')
+  if(!(await c.query('SELECT a.id'+from+where+' AND a.report_id=$7 LIMIT 1',[...v,id])).rows.length)throw new BusinessError('NOT_FOUND','档案不存在或不在可查看范围')
   const history="SELECT id,reason,occurred_at,before_report->>'totalScore' AS before_score,after_report->>'totalScore' AS after_score FROM fitness.report_revisions WHERE report_id=$1 UNION ALL SELECT e.id,CASE e.action WHEN 'publish' THEN '成绩发布并归档' WHEN 'withdraw' THEN '撤回发布' ELSE '学年归档' END AS reason,e.occurred_at,NULL::text,NULL::text FROM fitness.archive_events e WHERE e.batch_id=(SELECT batch_id FROM fitness.fitness_reports WHERE id=$1)"
   return {total:Number((await c.query('SELECT count(*) AS n FROM ('+history+') h',[id])).rows[0].n),items:(await c.query('SELECT * FROM ('+history+') h ORDER BY occurred_at DESC,id LIMIT $2 OFFSET $3',[id,size,(page-1)*size])).rows}
 

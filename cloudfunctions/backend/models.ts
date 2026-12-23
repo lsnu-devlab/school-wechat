@@ -21,7 +21,7 @@ export function studentId(actor: Actor) {
 import { BusinessError } from '../core/errors'
 export function student(row: Row): AdminStudent {
   return {major:String(row.major||''),id:String(row.id),studentNo:String(row.student_no),name:String(row.name),college:String(row.college),
-    className:String(row.class_name),sex:row.sex as AdminStudent['sex'],collegeYear:Number(row.college_year) as AdminStudent['collegeYear']}
+    className:String(row.class_name),campus:String(row.campus||''),sex:row.sex as AdminStudent['sex'],collegeYear:Number(row.college_year) as AdminStudent['collegeYear']}
 }
 const clockTime = (value: unknown) => new Date(millis(value)+8*3600000).toISOString().slice(11,16)
 const dateKey = (value: unknown) => shanghaiDay(millis(value))
@@ -30,7 +30,7 @@ export const sessionSelect = "SELECT s.*,ARRAY(SELECT college_id FROM fitness.se
 export function adminSession(row: Row): AdminSession {
   return {id:String(row.id),roundId:String(row.round_id),version:Number(row.version),title:String(row.title),date:dateKey(row.start_at),
     collegeIds:row.college_ids as string[],collegeYears:row.college_years as number[],bookingOpenAt:row.booking_open_at?new Date(millis(row.booking_open_at)+8*3600000).toISOString().slice(0,16):null,
-    startTime:clockTime(row.start_at),endTime:clockTime(row.end_at),location:String(row.location),
+    startTime:clockTime(row.start_at),endTime:clockTime(row.end_at),location:String(row.location),campus:String(row.campus||''),
     capacity:Number(row.capacity),state:row.state as AdminSession['state'],
     cancelUntil:new Date(millis(row.cancel_until)+8*3600000).toISOString().slice(0,16),
     bookingDeadline:new Date(millis(row.booking_deadline)+8*3600000).toISOString().slice(0,16),
@@ -45,13 +45,14 @@ export function slot(row: Row, now: number): TestSlot {
     row.state === 'paused' ? 'paused' : remaining<=0 ? 'full' : 'open'
   const backfill=pastDeadline&&status==='open'
   return {id:String(row.id),roundId:String(row.round_id),date:dateKey(row.start_at),
-    time:clockTime(row.start_at)+'—'+clockTime(row.end_at),location:String(row.location),
+    time:clockTime(row.start_at)+'—'+clockTime(row.end_at),location:String(row.location),campus:String(row.campus||''),
     startAt:new Date(millis(row.start_at)).toISOString(),endAt:new Date(millis(row.end_at)).toISOString(),
     cancelUntil:new Date(millis(row.cancel_until)).toISOString(),remaining: status==='closed'&&pastDeadline?0:remaining,
     capacity:Number(row.capacity),status,backfill,statusText:notOpen?'预约尚未开放':{closed:'预约已截止',paused:'暂停预约',full:'已约满',open:backfill?'可补位':'可预约'}[status],
     bookingDeadline:new Date(millis(row.booking_deadline)).toISOString(),checkInDeadline:new Date(checkInDeadline(start,end,backfill?now:undefined)).toISOString()}
 }
 export const bookingSelect = `SELECT b.*,s.start_at,s.end_at,s.cancel_until,s.location,r.name AS round_name,
+  CASE WHEN b.status='cancelled' THEN (SELECT e.details->>'message' FROM fitness.booking_events e WHERE e.booking_id=b.id AND e.action='cancel' AND e.details->>'reason'='emergency' LIMIT 1) END AS emergency_reason,
   (SELECT count(*) FROM fitness.bookings c WHERE c.student_id=b.student_id AND c.round_id=b.round_id AND c.cancel_reason='student') AS cancel_count
   FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id JOIN fitness.test_rounds r ON r.id=b.round_id`
 export const activeBookingFilter = "b.effective_status IN ('reserved','checked_in','entered')"
@@ -65,6 +66,7 @@ export function booking(row: Row, now: number, decrypt: (value:string)=>string):
   return {id:String(row.id),slotId:String(row.session_id),roundName:String(row.round_name),
     date:dateKey(row.start_at),time:clockTime(row.start_at)+'—'+clockTime(row.end_at),location:String(row.location),
     status,statusText:timedOut?'超时取消':states[status] || '状态异常',
+    ...(row.emergency_reason?{emergencyReason:String(row.emergency_reason)}:{}),
     ...(timedOut?{cancelReason:'timeout' as const}:{}),
     ...(remaining!==undefined?{cancelRemaining:remaining}:{}),
     startAt:new Date(start).toISOString(),checkInDeadline:new Date(deadline).toISOString(),

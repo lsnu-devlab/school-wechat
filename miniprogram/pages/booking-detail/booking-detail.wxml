@@ -2,7 +2,7 @@
 <view class="page">
 <page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh">
 <block wx:if="{{booking}}">
-<view class="detail-status"><t-icon name="{{booking.status === 'reserved' ? 'check-circle' : 'info-circle'}}" size="68rpx" color="#168676" /><view><view class="detail-status-title">{{booking.statusText}}</view><view wx:if="{{statusHint}}" class="muted">{{statusHint}}</view></view></view>
+<view class="detail-status"><t-icon name="{{booking.status === 'reserved' ? 'check-circle' : 'info-circle'}}" size="68rpx" color="#168676" /><view><view class="detail-status-title">{{booking.statusText}}</view><view wx:if="{{booking.emergencyReason}}">停办原因：{{booking.emergencyReason}}</view><view wx:if="{{statusHint}}" class="muted">{{statusHint}}</view></view></view>
 <view class="card"><view class="label">{{booking.roundName}}</view><view class="card-title">{{booking.date}}</view><view class="detail-time">{{booking.time}}</view><view class="muted">{{booking.location}}</view></view>
 <view wx:if="{{usableCode}}" class="card credential"><view class="code-title">入场预约码</view><view class="code-hint">向现场工作人员出示</view><booking-code value="{{booking.credential}}" /><view wx:if="{{shortCode}}" class="credential-code">{{shortCode}}</view><view class="code-hint">请勿将预约码转发他人</view><t-button size="small" theme="primary" variant="text" bind:tap="openCode">放大预约码</t-button></view>
 <view wx:if="{{!usableCode}}" class="card code-invalid"><t-icon name="info-circle" size="40rpx" /><text>{{codeStatus}}</text></view>
