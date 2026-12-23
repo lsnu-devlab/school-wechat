@@ -105,6 +105,28 @@ test('现场教师按人×校区绑定，只能查询、核验和签到负责校
   assert.equal(ok(await f.api(f.school.token,'admin','getBookings',[])).length,1)
 })
 
+test('学院预约名单只返回本院本校区记录，不返回预约码也不能走签到接口',async t=>{
+  const f=await fixture(t)
+  await f.provision('student-ht',{studentId:f.byNo('20260001').id})
+  await f.provision('student-cross',{studentId:f.byNo('20260003').id})
+  const ht=ok(await f.api(undefined,'auth','login',['student-ht',password])).accessToken
+  const cross=ok(await f.api(undefined,'auth','login',['student-cross',password])).accessToken
+  const haitangBooking=ok(await f.api(ht,'appointment','createBooking',[{slotId:f.haitang.id,requestId:randomUUID()}]))
+  ok(await f.api(cross,'appointment','createBooking',[{slotId:f.suqi.id,requestId:randomUUID()}]))
+  await f.provision('college-ai-bookings',{role:'college_administrator',college:'人工智能与机器人学院',permissions:['students.view']})
+  const token=ok(await f.api(undefined,'auth','login',['college-ai-bookings',password])).accessToken
+  const page=ok(await f.api(token,'admin','getBookingPage',[{page:1,pageSize:20}]))
+  assert.equal(page.total,1)
+  assert.equal(page.items[0].student.studentNo,'20260001')
+  assert.equal(page.items[0].credential,'','学院名单不返回预约凭证')
+  assert.equal(ok(await f.api(token,'admin','getBookingPage',[{page:1,pageSize:20,search:haitangBooking.credential}])).total,0)
+  const school=ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20}]))
+  assert.equal(school.total,2)
+  assert(school.items.some(item=>item.credential))
+  denied(await f.api(token,'checkin','getBookingPage',[{page:1,pageSize:20}]))
+  denied(await f.api(token,'checkin','findCredential',[haitangBooking.credential]))
+})
+
 async function version(f,id){return Number((await f.db.query('SELECT version FROM fitness.accounts WHERE id=$1',[id])).rows[0].version)}
 
 test('学院管理员查询受本学院与校区限制',async t=>{

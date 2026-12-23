@@ -398,6 +398,9 @@ test('学院预约查询和导出只包含本院记录并保持项目筛选', as
   await openSidebar(page, '预约查询')
   await expect(page.getByRole('heading', { name: '预约查询', exact: true })).toBeVisible()
   await expect(page.getByText('共 76 条预约记录', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '全部场次', exact: true })).toHaveCount(0)
+  await expect(page.locator('.table-wrap thead')).not.toContainText('预约码')
+  await expect(page.getByPlaceholder('搜索姓名或学号', { exact: true })).toBeVisible()
   for (const college of ['经济管理学院', '外国语学院', '电子信息与人工智能学院', '文学与新闻学院', '数学与信息科学学院', '体育学院']) {
     await expect(page.getByRole('row').filter({ hasText: college })).toHaveCount(0)
   }
@@ -405,6 +408,7 @@ test('学院预约查询和导出只包含本院记录并保持项目筛选', as
   await page.getByRole('button', { name: '导出当前名单' }).click()
   const allRows = parseCsv(await readFile((await (await allDownload).path())!, 'utf8'))
   expect(allRows).toHaveLength(77)
+  expect(allRows[0]).toEqual(['学号', '姓名', '学院', '班级', '测试日期', '时段', '地点', '项目', '状态'])
   expect(allRows.slice(1).every((row) => row[2] === '人工智能与机器人学院' && row[7] && !row[7].includes('undefined'))).toBe(true)
   const projectSelect = page.locator('.toolbar .t-select__wrap').first()
   await projectSelect.click()

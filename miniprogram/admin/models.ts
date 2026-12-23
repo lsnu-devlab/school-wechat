@@ -39,7 +39,7 @@ export interface AdminBooking {
   status: BookingStatus
   version: number
   checkedInAt?: string
-  /** 模拟项目字段：旧整场预约不返回这两个字段 */
+  /** 预约项目字段：旧整场预约不返回这两个字段 */
   itemCode?: string
   itemName?: string
 }

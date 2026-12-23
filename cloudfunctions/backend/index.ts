@@ -102,6 +102,7 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
             if(group==='admin'&&['getExemptionPage','getExemptionDetail','reviewExemption'].includes(action))return {success:true,data:await exemptions.dispatch(actor,action,args)}
             if(group==='admin'&&action==='getSessionOptionPage'){checkinStaff(actor);return {success:true,data:await pages.sessionOptions(args[0],staffCampus(actor))}}
             if(group==='admin'&&action==='getWorkbenchPage'){checkinStaff(actor);return {success:true,data:await pages.workbench(args[0],staffCampus(actor))}}
+            if(group==='checkin'&&actor.access?.level==='college')throw new BusinessError('FORBIDDEN','学院账号不能使用现场签到接口')
             if(group==='checkin'&&!['findCredential','changeBooking','getSessions','getBookingPage'].includes(action))bad('未知签到操作')
             data=await admin.dispatch(actor,action,args)
           }else if(group==='appointment'){

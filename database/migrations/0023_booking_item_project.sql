@@ -1,6 +1,6 @@
 BEGIN;
 
--- 模拟项目字段：先记录预约所属体测项目，旧整场预约保持为空。
+-- 预约项目字段：记录预约所属体测项目，旧整场预约保持为空。
 -- 项目容量、时段冲突和预约规则由项目预约后端任务接入后扩展。
 ALTER TABLE fitness.bookings
     ADD COLUMN item_code text,
@@ -57,5 +57,5 @@ BEGIN
     END IF;
 END $$;
 
-INSERT INTO fitness.schema_migrations(version) VALUES ('0022_booking_item_project');
+INSERT INTO fitness.schema_migrations(version) VALUES ('0023_booking_item_project');
 COMMIT;
