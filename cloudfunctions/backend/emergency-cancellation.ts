@@ -1,16 +1,28 @@
 import { BusinessError } from '../core/errors'
 import { hash } from './crypto'
 import { lockSessions, type SqlClient } from './sql'
-import { bad, object, text, uuid } from './validation'
+import { bad, object, text, uuid, date } from './validation'
+import { isCampus } from '../../shared/campus'
 
 export async function emergencyCancellation(c:SqlClient, actorId:string, input:unknown, confirm:boolean) {
   const q=object(input)
-  if(!Array.isArray(q.sessionIds)||!q.sessionIds.length||q.sessionIds.length>100)bad('请选择 1 至 100 个场次')
-  const ids=[...new Set(q.sessionIds.map(value=>uuid(value).toLowerCase()))].sort()
   const reason=text(q.reason,200)
+  let mode:'campus'|'sessions',ids:string[]=[],campus='',day=''
+  if(q.campus!==undefined||q.date!==undefined){
+    // 按校区范围停办：限定到该校区的某一个自然日（上海时间），只处理尚未关闭的场次；不跨日期、不影响其他校区。
+    if(!isCampus(q.campus))bad('请选择校区')
+    if(q.sessionIds!==undefined)bad('按校区停办时不能同时提交场次')
+    campus=q.campus
+    day=date(q.date)
+    mode='campus'
+  }else{
+    if(!Array.isArray(q.sessionIds)||!q.sessionIds.length||q.sessionIds.length>100)bad('请选择 1 至 100 个场次')
+    ids=[...new Set(q.sessionIds.map(value=>uuid(value).toLowerCase()))].sort()
+    mode='sessions'
+  }
   const requestId=confirm?uuid(q.requestId):''
   const expected=confirm?text(q.token,64):''
-  const fingerprint=hash(JSON.stringify([ids,reason,expected]))
+  const fingerprint=hash(JSON.stringify(mode==='campus'?['campus',campus,day,reason,expected]:[ids,reason,expected]))
   if(confirm){
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[actorId+':emergency:'+requestId])
     const previous=(await c.query("SELECT request_hash,response FROM fitness.idempotency_requests WHERE account_id=$1 AND operation='emergency' AND request_id=$2",[actorId,requestId])).rows[0]
@@ -18,6 +30,12 @@ export async function emergencyCancellation(c:SqlClient, actorId:string, input:u
       if(previous.request_hash!==fingerprint)bad('同一次确认的内容已改变，请重新预览')
       return previous.response
     }
+  }
+  if(mode==='campus'){
+    // 在幂等重放检查之后再按当前数据解析目标场次；首次确认时若与预览后数据不一致由 token 校验返回 VERSION_CONFLICT。
+    const rows=(await c.query("SELECT id FROM fitness.sessions WHERE campus=$1 AND (start_at AT TIME ZONE 'Asia/Shanghai')::date=$2::date AND state IN ('open','paused') ORDER BY id",[campus,day])).rows
+    if(!rows.length)throw new BusinessError('NOT_FOUND','该校区该日期没有可停办的场次')
+    ids=rows.map(row=>String(row.id))
   }
   await lockSessions(c,ids)
   const sessions=(await c.query('SELECT id,title,version FROM fitness.sessions WHERE id=ANY($1::uuid[]) ORDER BY id',[ids])).rows

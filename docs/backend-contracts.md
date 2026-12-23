@@ -37,6 +37,8 @@ READ COMMITTED 同连接事务；幂等键锁→学生→场次排序→预约�
 
 saveSession(input,id?,version?)；修改已有场次需 version。已有任何预约历史时不能改变日期、时段、地点，容量不能低于占用。createRound({name,academicYear}) / getRounds；多轮次创建必须明确 roundId。
 
+previewEmergencyCancellation / confirmEmergencyCancellation（仅学校管理员）：输入 `{reason, sessionIds[]}` 或按校区范围 `{reason, campus, date}`（校区必须合法，date 为上海时间自然日；两种范围不能同时提交）。按校区只解析该校区该日 `state IN ('open','paused')` 的场次，无场次返回 NOT_FOUND；只取消待签到预约、关闭场次并通知受影响学生，其他校区/日期和已签到记录不受影响。确认需带预览 token 和 requestId；数据变化返回 VERSION_CONFLICT；同账号同 requestId 重放返回原结果（幂等判断先于按校区重新解析，首轮已关闭的场次不影响重放）。
+
 账号预录先创建禁用记录，外部成功后仅允许版本仍为初始值的记录激活；管理员停用会递增版本并阻止预录重试自动激活。远端失败后允许同 UID 重试，不重置已有密码。
 
 linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；远端身份查询后，在账号行锁内再次检查版本。冲突返回 VERSION_CONFLICT。关联只更新平台身份并递增版本，保留 disabled，不隐式启用；启用单独调用 setAccountDisabled(id,false,currentVersion)。旧 Web 缓存缺少 version 时会被拒绝，发布后需刷新页面。
