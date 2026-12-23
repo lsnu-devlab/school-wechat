@@ -73,9 +73,11 @@ const selectedRowsCache=ref<Record<string,AdminSession>>({})
 watch(data,value=>{for(const row of value.items)selectedRowsCache.value[row.id]=row},{immediate:true})
 const selectedSessionRows=computed(()=>selectedSessions.value.map(id=>selectedRowsCache.value[id]||data.value.items.find(row=>row.id===id)).filter((row):row is AdminSession=>!!row))
 const selectingAll=ref(false),selectAllError=ref('')
-function campusChanged(){current.value=1;selectedSessions.value=[];selectAllError.value='';void refresh()}
+let selectionVersion=0
+function filterChanged(){selectionVersion++;current.value=1;selectedSessions.value=[];selectedRowsCache.value={};selectAllError.value='';void refresh()}
 async function selectAllFiltered(){
   if(!campusFilter.value||selectingAll.value)return
+  const version=++selectionVersion
   selectingAll.value=true;selectAllError.value=''
   try{
     const rows:AdminSession[]=[]
@@ -84,12 +86,13 @@ async function selectAllFiltered(){
       rows.push(...result.items)
       if(rows.length>=result.total||!result.items.length)break
     }
+    if(version!==selectionVersion)return
     for(const row of rows)selectedRowsCache.value[row.id]=row
     selectedSessions.value=rows.map(row=>row.id)
-  }catch(e){selectAllError.value=e instanceof Error?e.message:'加载筛选结果失败'}
+  }catch(e){if(version===selectionVersion)selectAllError.value=e instanceof Error?e.message:'加载筛选结果失败'}
   finally{selectingAll.value=false}
 }
-function emergencyDone(){selectedSessions.value=[];selectedRowsCache.value={};void refresh()}
+function emergencyDone(){selectionVersion++;selectedSessions.value=[];selectedRowsCache.value={};void refresh()}
 const columns = [
   {colKey:'row-select',type:'multiple' as const,width:48},
   { colKey:'campus',title:'校区',width:110 },
@@ -187,15 +190,15 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
         v-model="search"
         placeholder="搜索场次名称、地点"
         clearable
-        @change="current = 1; refresh()"
-      /><t-select v-model="campusFilter" placeholder="全部校区" @change="campusChanged"
+        @change="filterChanged"
+      /><t-select v-model="campusFilter" placeholder="全部校区" @change="filterChanged"
         ><t-option value="" label="全部校区"/><t-option v-for="campus in CAMPUSES" :key="campus" :value="campus" :label="campus" /></t-select
       ><t-date-picker
         v-model="date"
         placeholder="选择测试日期"
         clearable
-        @change="current = 1; refresh()"
-      /><t-select v-model="state" @change="current = 1; refresh()"
+        @change="filterChanged"
+      /><t-select v-model="state" @change="filterChanged"
         ><t-option value="all" label="全部状态" /><t-option
           v-for="(label, value) in stateText"
           :key="value"
