@@ -63,7 +63,10 @@ Component({
     nextStep() { wx.switchTab({url:this.data.nextAction==='results'?routes.results:routes.sessions}) },
     reschedule() {
       if (!this.data.booking?.actions.reschedule) return
-      getApp<IAppOption>().globalData.bookingToChange = this.data.id
+      const app = getApp<IAppOption>()
+      // 改约与补测互斥：清掉补测残留，避免场次页误入补测模式。
+      app.globalData.retestReportId = ''
+      app.globalData.bookingToChange = this.data.id
       wx.switchTab({ url: routes.sessions })
     },
     ask(event: WechatMiniprogram.TouchEvent) { this.setData({ dialog: true, action: String(event.currentTarget.dataset.action) }) },

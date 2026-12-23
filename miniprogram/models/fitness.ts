@@ -78,6 +78,30 @@ export interface ReportBaseline {
   delta?: number
 }
 
+/**
+ * 补考资格状态：后端给什么，前端就显示什么。
+ * 前端不自己算「能不能补考」，规则全在后端（issue #52）。
+ */
+export type RetestStatus =
+  | 'eligible'    // 有资格，可以去预约
+  | 'pending'     // 已经约了，等待补测
+  | 'ineligible'  // 没资格
+  | 'no_session'  // 有资格但暂时没有场次
+  | 'closed'      // 入口已关闭
+
+/** 一条补考资格信息，整体挂在成绩报告上，可能不存在 */
+export interface RetestEligibility {
+  status: RetestStatus
+  /** 直接展示给学生的话，后端写好 */
+  reasonText: string
+  /** 已经用掉的补考次数；规则未确认前允许后端不下发，页面自动隐藏次数 */
+  attemptsUsed?: number
+  /** 最多允许几次；规则未确认前允许后端不下发 */
+  attemptsLimit?: number
+  /** pending 时用来找到那张预约单 */
+  pendingBookingId?: string
+}
+
 export interface FitnessReport {
   source?: 'import' | 'exempt'
   scoringVersion?: string
@@ -93,6 +117,8 @@ export interface FitnessReport {
   items: TestItem[]
   /** 群体对照数据；后端未提供时页面自动隐藏相关区块 */
   baseline?: ReportBaseline
+  /** 补考资格；后端没下发时，页面当它不存在，不显示入口 */
+  retest?: RetestEligibility
 }
 export interface ResultQuery { academicYear?: string }
 export interface MutationContext { requestId: string }

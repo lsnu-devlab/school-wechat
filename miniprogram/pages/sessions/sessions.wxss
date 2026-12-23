@@ -7,6 +7,7 @@ page { background: #f4f6f5; }
 .booking-shortcut { min-height: 96rpx; box-sizing: border-box; background: #fff; padding: 20rpx 28rpx; display: flex; justify-content: space-between; align-items: center; gap: 12rpx; font-size: 30rpx; color: #24463e; margin-bottom: 20rpx; }
 .booking-shortcut > view { display: flex; align-items: center; gap: 12rpx; }
 .shortcut-right { color: #6b7e76; font-size: 25rpx; }
+.retest-tip { margin: 0 24rpx 20rpx; padding: 20rpx 24rpx; background: #e7f2ed; border-radius: 16rpx; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; font-size: 27rpx; color: #24463e; }
 .current-booking { margin: 0 24rpx 20rpx; background: #e7f2ed; border-radius: 16rpx; padding: 24rpx; display: flex; align-items: center; gap: 16rpx; }
 .status-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: #168676; flex-shrink: 0; }
 .current-copy { flex: 1; min-width: 0; }
