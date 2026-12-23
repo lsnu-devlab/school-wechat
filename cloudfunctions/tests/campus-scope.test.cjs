@@ -119,3 +119,16 @@ test('学院管理员查询受本学院与校区限制',async t=>{
   assert.equal(ok(await f.api(token,'admin','getCollegeOverview',[])).students,1)
   assert.equal(ok(await f.api(session.access.level==='college'?token:f.school.token,'admin','getStatistics',[{page:1,pageSize:20}])).summary.count,0)
 })
+
+test('学校端场次分页支持按校区筛选，非法校区拒绝',async t=>{
+  const f=await fixture(t)
+  const suqi=ok(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:1,campus:'苏稽校区'}]))
+  assert.equal(suqi.total,1);assert.equal(suqi.items[0].id,f.suqi.id)
+  const haitang=ok(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:1,campus:'海棠校区'}]))
+  assert.equal(haitang.total,1);assert.equal(haitang.items[0].id,f.haitang.id)
+  const legacy=await f.db.query("UPDATE fitness.sessions SET campus='' WHERE id=$1 RETURNING id",[f.suqi.id])
+  assert.equal(legacy.rows.length,1)
+  assert.equal(ok(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20,campus:'苏稽校区'}])).total,0,'未设校区的旧场次不计入指定校区筛选')
+  assert.equal(ok(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20}])).total,2)
+  denied(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20,campus:'东校区'}]),'INVALID_ARGUMENT')
+})

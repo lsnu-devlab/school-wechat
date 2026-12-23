@@ -7,7 +7,7 @@ onDeactivated(() => {
   change.value = null
 })
 defineOptions({ name: 'SessionsPage' })
-import { computed, onActivated, reactive, ref } from 'vue'
+import { computed, onActivated, reactive, ref, watch } from 'vue'
 import { AddIcon } from 'tdesign-icons-vue-next'
 import { managementService } from '../services/management'
 import { adminService } from '../services/admin'
@@ -24,7 +24,8 @@ import ResourceError from '../components/ResourceError.vue'
 
 defineEmits<{ navigate: [value: string] }>()
 const current=ref(1)
-const {data,loading,error,refresh}=useResource(()=>managementService.getSessionPage({page:current.value,pageSize:20,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{})}),{items:[] as AdminSession[],total:0})
+const campusFilter=ref('')
+const {data,loading,error,refresh}=useResource(()=>managementService.getSessionPage({page:current.value,pageSize:20,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),...(campusFilter.value?{campus:campusFilter.value}:{})}),{items:[] as AdminSession[],total:0})
 const {data:rounds,error:roundError,refresh:refreshRounds}=useResource(()=>managementService.getRounds(),[] as import('../services/management').Round[])
 const {data:colleges,error:collegeError,refresh:refreshColleges}=useResource(()=>managementService.getColleges(),[] as import('../../../shared/colleges').College[])
 const windowVisible=ref(false),windowForm=reactive({id:'',version:1,opens:'',closes:'',reviewUntil:''})
@@ -68,6 +69,27 @@ const filtered=computed(()=>data.value.items)
 const pagination=computed(()=>({current:current.value,pageSize:20,total:data.value.total,showPageSize:false}))
 function changePage(value:{current:number}){current.value=value.current;void refresh()}
 const selectedSessions=ref<string[]>([])
+const selectedRowsCache=ref<Record<string,AdminSession>>({})
+watch(data,value=>{for(const row of value.items)selectedRowsCache.value[row.id]=row},{immediate:true})
+const selectedSessionRows=computed(()=>selectedSessions.value.map(id=>selectedRowsCache.value[id]||data.value.items.find(row=>row.id===id)).filter((row):row is AdminSession=>!!row))
+const selectingAll=ref(false),selectAllError=ref('')
+function campusChanged(){current.value=1;selectedSessions.value=[];selectAllError.value='';void refresh()}
+async function selectAllFiltered(){
+  if(!campusFilter.value||selectingAll.value)return
+  selectingAll.value=true;selectAllError.value=''
+  try{
+    const rows:AdminSession[]=[]
+    for(let page=1;page<=1000;page++){
+      const result=await managementService.getSessionPage({page,pageSize:100,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),campus:campusFilter.value})
+      rows.push(...result.items)
+      if(rows.length>=result.total||!result.items.length)break
+    }
+    for(const row of rows)selectedRowsCache.value[row.id]=row
+    selectedSessions.value=rows.map(row=>row.id)
+  }catch(e){selectAllError.value=e instanceof Error?e.message:'加载筛选结果失败'}
+  finally{selectingAll.value=false}
+}
+function emergencyDone(){selectedSessions.value=[];selectedRowsCache.value={};void refresh()}
 const columns = [
   {colKey:'row-select',type:'multiple' as const,width:48},
   { colKey:'campus',title:'校区',width:110 },
@@ -150,14 +172,15 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
       <p class="subtitle">安排测试时间、地点和容量，统一维护开放状态</p>
     </div>
     <div class="heading-actions">
-      <EmergencyCancellation :sessions="filtered.filter(row=>selectedSessions.includes(row.id))" @done="selectedSessions=[];refresh()"/>
+      <t-button variant="outline" :disabled="!campusFilter||selectingAll" :loading="selectingAll" @click="selectAllFiltered">全选当前筛选结果</t-button>
+      <EmergencyCancellation :sessions="selectedSessionRows" :campus="campusFilter" @done="emergencyDone"/>
       <t-button variant="outline" @click="roundVisible=true;actionError=''">新建轮次</t-button>
       <t-button theme="primary" @click="open()">
         <template #icon><AddIcon /></template>新建场次
       </t-button>
     </div>
   </div>
-  <ResourceError :error="collegeError" @retry="refreshColleges"/><ResourceError :error="roundError" @retry="refreshRounds" /><ResourceError :error="error" @retry="refresh" />
+  <ResourceError :error="collegeError" @retry="refreshColleges"/><ResourceError :error="roundError" @retry="refreshRounds" /><ResourceError :error="error" @retry="refresh" /><t-alert v-if="selectAllError" theme="error" :message="selectAllError"/>
   <section class="panel">
     <div class="toolbar">
       <t-input
@@ -165,7 +188,9 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
         placeholder="搜索场次名称、地点"
         clearable
         @change="current = 1; refresh()"
-      /><t-date-picker
+      /><t-select v-model="campusFilter" placeholder="全部校区" @change="campusChanged"
+        ><t-option value="" label="全部校区"/><t-option v-for="campus in CAMPUSES" :key="campus" :value="campus" :label="campus" /></t-select
+      ><t-date-picker
         v-model="date"
         placeholder="选择测试日期"
         clearable

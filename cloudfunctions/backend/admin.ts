@@ -80,12 +80,13 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
         })
         case 'getSessionPage':return read(pool,async c=>{
           const q=object(args[0]),page=integer(q.page,1,100000),pageSize=integer(q.pageSize,1,100)
-          const search=typeof q.search==='string'?q.search.trim().slice(0,100):'',state=q.state?text(q.state,10):null,day=q.date?date(q.date):null
+          const search=typeof q.search==='string'?q.search.trim().slice(0,100):'',state=q.state?text(q.state,10):null,day=q.date?date(q.date):null,campus=q.campus?text(q.campus,10):null
           if(state&&!['open','paused','closed'].includes(state))bad()
-          const filter=" WHERE ($1='' OR position(lower($1) in lower(s.title||' '||s.location))>0) AND ($2::text IS NULL OR s.state=$2) AND ($3::date IS NULL OR (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$3::date)"
-          const params=[search,state,day]
+          if(campus!==null&&!isCampus(campus))bad('校区参数有误')
+          const filter=" WHERE ($1='' OR position(lower($1) in lower(s.title||' '||s.location))>0) AND ($2::text IS NULL OR s.state=$2) AND ($3::date IS NULL OR (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$3::date) AND ($4::text IS NULL OR s.campus=$4)"
+          const params=[search,state,day,campus]
           const total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+filter,params)).rows[0].n)
-          const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at DESC,s.id LIMIT $4 OFFSET $5',[...params,pageSize,(page-1)*pageSize])).rows
+          const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at DESC,s.id LIMIT $5 OFFSET $6',[...params,pageSize,(page-1)*pageSize])).rows
           return {items:rows.map(adminSession),total}
         })
         case 'getResultBatch':return read(pool,c=>getBatch(c,uuid(args[0])))
