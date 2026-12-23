@@ -258,3 +258,19 @@ test('专业支持新旧名单导入与批量登记，修改仅返回选中的�
  assert.equal(ok(await f.api(f.school,'admin','updateStudents',[[person.id],{college:'甲学院',className:'二班',major:''}]))[0].major,'新专业')
  denied(await f.api(f.tokenA,'admin','updateStudents',[[person.id],{college:'甲学院',className:'二班',major:'越权'}]))
 })
+test('项目名额与签到统计接口校验角色，正式后端不返回模拟数据',async t=>{
+ const f=await fixture(t),q={page:1,pageSize:20}
+ const school=ok(await f.api(f.school,'admin','getProjectUsage',[q]))
+ assert.equal(school.available,false)
+ assert.equal(school.total,0);assert.deepEqual(school.rows,[])
+ assert.deepEqual(school.summary,{quota:0,occupied:0,checkedIn:0,checkInRate:null})
+ assert.deepEqual(school.filters,{dates:[],projects:[]})
+ const college=ok(await f.api(f.tokenA,'admin','getProjectUsage',[q]))
+ assert.equal(college.available,false)
+ denied(await f.api(f.school,'admin','getProjectUsage',[{page:0,pageSize:20}]),'INVALID_ARGUMENT')
+ const student=await f.provision('student-usage',{studentId:f.students[0]})
+ const studentToken=ok(await f.api(undefined,'auth','login',['student-usage',password])).accessToken
+ denied(await f.api(studentToken,'admin','getProjectUsage',[q]))
+ await f.grant(f.a.id,{permissions:[]})
+ denied(await f.api(f.tokenA,'admin','getProjectUsage',[q]))
+})

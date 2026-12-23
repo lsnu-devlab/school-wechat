@@ -25,6 +25,8 @@ getStudentPage({page,pageSize,search?,college?}) 返回 {items,total,colleges}�
 
 Web 预约查询使用 getBookingPage({page,pageSize,sessionId?,search?,attendance?})，attendance 为 all/pending/signed，返回 {items,total,page,pageSize}。搜索和筛选在数据库分页前完成，学生信息批量装配。页面每页20条；导出使用同一筛选条件按每批100条获取完整名单，不把当前页误作全部结果。signed 保留原页面对已签到及兼容结束状态的分类口径。
 
+项目名额与签到统计使用 getProjectUsage({page,pageSize,date?,project?})，返回 {available,rows,total,page,pageSize,summary,filters}；rows 含 date/college/project/quota/occupied/remaining/checkedIn/checkInRate，checkInRate 在占用为 0 时为 null（页面显示“无样本”）。仅学校管理员或有 reports.view 的学院可调用，学院范围由服务端固定。正式后端目前返回 available:false 的空结果，真实统计需等 #74 的项目名额/预约数据与 #48 的现场签到数据接入；本地开发服务可注入 tests/fixtures/local-project-usage.cjs 样例，管理端只在本地 Vite + 本机后端时显示该页签，正式构建不显示、不请求，也不把模拟数据带回正式后端。
+
 ## 预约
 
 requestId 绑定账号、动作、规范化输入。相同请求重放原结果；不同输入拒绝。客户端网络失败或内部未知结果先查询，再使用原 requestId 重试。幂等结果可能是旧快照，展示二维码前以最新预约状态为准。保留期默认七天，超过清理窗口不承诺重放。
