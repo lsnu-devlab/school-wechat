@@ -27,3 +27,8 @@ page {
 .refresh-button-icon { display: flex; align-items: center; justify-content: center; width: 32rpx; height: 32rpx; flex-shrink: 0; }
 .refresh-button-icon--spinning { animation: refresh-button-rotate 0.8s linear infinite; }
 @keyframes refresh-button-rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* 常用页面文字排版：长标题、地点和说明按可用宽度换行，数字保持等宽。 */
+page { line-height: 1.5; -webkit-text-size-adjust: 100%; }
+.card-title, .section, .notice, .muted, .label { overflow-wrap: break-word; word-break: break-word; }
+.value, .score { font-variant-numeric: tabular-nums; }

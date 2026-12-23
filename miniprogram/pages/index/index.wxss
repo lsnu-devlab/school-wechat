@@ -1,3 +1,10 @@
 .home-page { padding-bottom: calc(140rpx + env(safe-area-inset-bottom)); } .sports-hero { background: #175348; padding: 44rpx 36rpx 76rpx; position: relative; overflow: hidden; color: #fff; } .hero-kicker { font-size: 24rpx; color: #c2ded5; letter-spacing: 2rpx; position: relative; z-index: 1; } .hero-title { font-size: 48rpx; font-weight: 600; margin: 24rpx 0 16rpx; position: relative; z-index: 1; } .hero-sub { font-size: 25rpx; color: #c2ded5; position: relative; z-index: 1; } .track { width: 240rpx; height: 360rpx; border: 2rpx solid #3d7568; border-radius: 130rpx; position: absolute; right: -50rpx; top: -50rpx; transform: rotate(30deg); } .track-two { right: -90rpx; width: 320rpx; height: 440rpx; top: -90rpx; } .home-content { padding: 0 24rpx; position: relative; margin-top: -32rpx; } .home-entry { background: #fff; display: flex; border-radius: 16rpx; padding: 32rpx 0; } .entry-item { flex: 1; padding: 0 28rpx; } .entry-item + .entry-item { border-left: 1rpx solid #edf2f1; } .entry-icon { display: inline-flex; padding: 14rpx; border-radius: 16rpx; background: #eaf5f0; } .orange { background: #fff5e7; } .entry-title { font-size: 32rpx; font-weight: 600; margin: 16rpx 0 8rpx; } .entry-sub { font-size: 23rpx; color: #75858a; } .home-section { display: flex; justify-content: space-between; align-items: center; margin: 36rpx 8rpx 20rpx; } .home-section > text { font-size: 32rpx; font-weight: 600; } .home-section > view { color: #6e7e84; font-size: 24rpx; display: flex; align-items: center; } .test-date { font-size: 32rpx; font-weight: 500; margin-bottom: 12rpx; } .home-footer { text-align: center; color: #879590; font-size: 24rpx; margin: 36rpx 0; }
 
 .home-message-unread { display:flex; align-items:center; margin-left:16rpx; }
+
+/* 文字排版：首页标题、日期与入口说明完整展示。 */
+.hero-title, .test-date, .entry-title { line-height: 1.4; overflow-wrap: break-word; word-break: break-word; }
+.hero-sub, .entry-sub { line-height: 1.55; overflow-wrap: break-word; word-break: break-word; }
+.entry-sub { font-size: 24rpx; }
+.entry-item { min-width: 0; }
+.home-section > text { line-height: 1.4; }

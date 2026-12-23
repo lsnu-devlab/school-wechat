@@ -33,3 +33,11 @@ page { background: #f4f6f5; }
 .tips-link { color: #168676; margin-top: 12rpx; display: flex; align-items: center; min-height: 64rpx; }
 .no-slots { text-align: center; padding: 48rpx 24rpx; color: #6b7e76; font-size: 28rpx; }
 .change-tip { margin: 0 24rpx 20rpx; padding: 12rpx 24rpx; background: #fff5e7; color: #92601f; display: flex; align-items: center; justify-content: space-between; font-size: 26rpx; }
+
+/* 文字排版：场次标题、日期时段、地点与余量完整换行展示。 */
+.intro-title, .slot-title, .current-title { line-height: 1.4; overflow-wrap: break-word; word-break: break-word; }
+.intro-subtitle, .current-time, .slot-date, .slot-location, .slot-remaining, .slot-unavailable, .booking-tips { line-height: 1.55; overflow-wrap: break-word; word-break: break-word; }
+.slot-location, .slot-remaining, .slot-unavailable { min-width: 0; flex: 1; }
+.slot-time, .slot-date, .slot-remaining { font-variant-numeric: tabular-nums; }
+.booking-shortcut > view { min-width: 0; flex-wrap: wrap; line-height: 1.4; }
+.change-tip, .retest-tip { line-height: 1.45; flex-wrap: wrap; }

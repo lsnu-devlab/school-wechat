@@ -1,2 +1,6 @@
 .confirm-title { font-size: 40rpx; font-weight: 600; margin: 16rpx 0; } .confirm-sub { color: #7b8696; font-size: 26rpx; margin-bottom: 40rpx; } .confirm-date { font-size: 30rpx; font-weight: 500; } .confirm-time { font-size: 44rpx; font-weight: 600; margin: 16rpx 0 24rpx; color: #168676; } .confirm-rules { font-size: 26rpx; } .submit-error { color: #c34040; font-size: 26rpx; margin-top: 24rpx; }
 
+
+/* 文字排版：确认页标题、日期时段与规则说明完整展示。 */
+.confirm-title, .confirm-date, .confirm-time { line-height: 1.35; overflow-wrap: break-word; word-break: break-word; font-variant-numeric: tabular-nums; }
+.confirm-sub, .confirm-rules, .submit-error { line-height: 1.6; overflow-wrap: break-word; word-break: break-word; }
