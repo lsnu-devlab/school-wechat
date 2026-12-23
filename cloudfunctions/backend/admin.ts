@@ -30,12 +30,14 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
     if(campus){params.push(campus);where.push("(s.campus=$"+params.length+" OR s.campus='')")}
     return (await c.query(sessionSelect+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY s.start_at DESC,s.id',params)).rows.map(adminSession)
   }
-  async function bookingPage(c:SqlClient,input:unknown,campus?:string|null) {
+  async function bookingPage(c:SqlClient,input:unknown,campus?:string|null,legacyCampus=true) {
     const q=object(input),page=integer(q.page,1,100000),pageSize=integer(q.pageSize,1,100)
     const sessionId=q.sessionId?uuid(q.sessionId):null,search=q.search?text(q.search,100):''
     const attendance=q.attendance||'all'
     if(!['all','pending','signed'].includes(String(attendance)))bad()
-    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR b.credential_hash=$4) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND b.effective_status IN ('checked_in','entered','completed','withdrawn'))) AND ($5='' OR EXISTS(SELECT 1 FROM fitness.sessions x WHERE x.id=b.session_id AND (x.campus=$5 OR x.campus='')))"
+    // 学院/教师保留旧空校区的兼容口径；学校管理员主动选择校区时只统计该校区（与场次、概览、统计一致）。
+    const campusMatch=legacyCampus?"(x.campus=$5 OR x.campus='')":"x.campus=$5"
+    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR b.credential_hash=$4) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND b.effective_status IN ('checked_in','entered','completed','withdrawn'))) AND ($5='' OR EXISTS(SELECT 1 FROM fitness.sessions x WHERE x.id=b.session_id AND "+campusMatch+"))"
     const params=[sessionId,search,attendance,hash(search),campus||'']
     const total=Number((await c.query('SELECT count(*) AS n'+filter,params)).rows[0].n)
     const rows=(await c.query('SELECT b.*'+filter+' ORDER BY b.created_at,b.id LIMIT $6 OFFSET $7',[...params,pageSize,(page-1)*pageSize])).rows
@@ -222,7 +224,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             if(requested!==null&&!isCampus(requested))bad('校区参数有误')
             campus=requested
           }
-          return bookingPage(c,args[0],campus)
+          return bookingPage(c,args[0],campus,actor.access?.level==='school'?false:true)
         })
         case 'findCredential':return read(pool,async c=>{
           const value=text(args[0],256).trim(),campus=staffCampus(actor)
