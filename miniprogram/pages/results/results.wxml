@@ -4,10 +4,20 @@
 <score-report report="{{selected}}" compact>
   <view slot="context-action" class="record-switch" bind:tap="openRecordPicker" aria-role="button">切换记录 <t-icon name="chevron-down" size="26rpx" /></view>
 </score-report>
+<!-- 补考资格卡片：五种状态由 retest-view 翻译，前端不算资格 -->
+<view wx:if="{{retestEntry.visible}}" class="retest-card retest-card--{{retestEntry.tone}}" bind:tap="openRetest" aria-role="button">
+  <view class="retest-card-main">
+    <text class="retest-card-label">{{retestEntry.label}}</text>
+    <text class="retest-card-reason" wx:if="{{retestEntry.reason}}">{{retestEntry.reason}}</text>
+    <text class="retest-card-attempts" wx:if="{{retestEntry.attemptsText}}">{{retestEntry.attemptsText}}</text>
+  </view>
+  <t-icon wx:if="{{retestEntry.url}}" name="chevron-right" size="32rpx" color="#168676" />
+</view>
 <view class="entries" wx:if="{{selected.id}}">
   <view class="entry"><t-button theme="primary" variant="text" icon="chart-bar" block custom-style="width:100%;margin:0;box-sizing:border-box;" bind:tap="goAnalysis">数据分析</t-button></view>
   <view class="entry"><t-button theme="primary" variant="text" icon="flag" block custom-style="width:100%;margin:0;box-sizing:border-box;" bind:tap="goAdvice">提升建议</t-button></view>
 </view>
+<view wx:if="{{selected.id}}" class="detail-link" bind:tap="goDetail" aria-role="button"><text>查看完整成绩</text><t-icon name="chevron-right" size="28rpx" color="#168676" /></view>
 <view class="updated-at">数据更新于 {{selected.updatedAt}}</view>
 </page-state><view wx:if="{{total>pageSize}}" class="row"><t-button size="small" disabled="{{loading || page<=1}}" bind:tap="previous">上一页记录</t-button><text>第 {{page}} 页</text><t-button size="small" disabled="{{loading || page*pageSize>=total}}" bind:tap="next">下一页记录</t-button></view>
 <t-picker visible="{{recordPickerVisible}}" value="{{[selected.id]}}" title="选择体测记录" item-height="56" visible-item-count="3" bind:confirm="confirmRecord" bind:cancel="closeRecordPicker" bind:close="closeRecordPicker"><t-picker-item options="{{recordOptions}}" /></t-picker>

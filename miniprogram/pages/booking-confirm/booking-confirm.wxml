@@ -4,6 +4,7 @@
 <view class="confirm-title">{{original ? '确认改约' : '确认预约'}}</view>
 <view class="confirm-sub">请核对以下信息，按预约时段到场</view>
 <view class="card" wx:if="{{slot}}"><view class="label">入场时间</view><view class="confirm-date">{{slot.date}}</view><view class="confirm-time">{{slot.time}}</view><view class="muted">{{slot.location}}</view></view>
+<view wx:if="{{retest}}" class="notice">当前为补测预约，请核对场次信息后提交。</view>
 <view class="list" wx:if="{{student}}"><t-cell title="预约人" note="{{student.name}}" /><t-cell title="学号" note="{{student.studentNo}}" /><t-cell wx:if="{{!slot.backfill}}" title="签到截止" note="{{checkInDeadlineText}}" /><t-cell title="取消截止" note="{{cancelUntilText}}" /></view>
 <view wx:if="{{slot.backfill}}" class="notice">补位后，请在预约成功或场次开始中较晚的时间起 15 分钟内签到，最晚须在场次结束前签到。</view>
 <view wx:if="{{original}}" class="notice">原场次：{{original.date}} {{original.time}}。改约成功后原场次才会释放。</view>
