@@ -17,7 +17,10 @@ Component({
   },
   open(event:WechatMiniprogram.TouchEvent){const id=event.currentTarget.dataset.id;if(typeof id==='string')navigate(routes.messages+'?id='+encodeURIComponent(id))},
   myFeedback(){navigate(routes.feedback+'?tab=mine')},
-  openContext(){const d=this.data.detail?.destination;if(!d)return;const simple:Record<string,string>={results:routes.results,sessions:routes.sessions,bookings:routes.bookings,exemption:routes.exempt,feedback:routes.feedback+'?tab=mine'};if(d.page==='advice'&&d.reportId)navigate(routes.advice+'?reportId='+encodeURIComponent(d.reportId));else if(simple[d.page])navigate(simple[d.page])},
+  openContext(){const d=this.data.detail?.destination;if(!d)return;
+   // 「重新预约」只让学生选新场次：一律清掉旧改约信息，即使消息带 bookingId 也不进改约流程。
+   if(d.action==='rebook')getApp<IAppOption>().globalData.bookingToChange='';
+   const simple:Record<string,string>={results:routes.results,sessions:routes.sessions,bookings:routes.bookings,exemption:routes.exempt,feedback:routes.feedback+'?tab=mine'};if(d.page==='advice'&&d.reportId)navigate(routes.advice+'?reportId='+encodeURIComponent(d.reportId));else if(simple[d.page])navigate(simple[d.page])},
   prev(){if(!this.data.loading&&this.data.page>1){this.setData({page:this.data.page-1});void this.refresh()}},
   next(){if(!this.data.loading&&this.data.page*this.data.pageSize<this.data.total){this.setData({page:this.data.page+1});void this.refresh()}},
  },

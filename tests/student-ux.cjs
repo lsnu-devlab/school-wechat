@@ -8,7 +8,7 @@ function component(file) {
   return instance;
 }
 exports.run = async () => {
-  const { dateAvailability, bookingPresentation } = require('../miniprogram/utils/booking-view.ts');
+  const { dateAvailability, bookingPresentation, cancelReasonText } = require('../miniprogram/utils/booking-view.ts');
   const { appointmentService } = require('../miniprogram/services/appointment.service.ts');
   const { resultService } = require('../miniprogram/services/result.service.ts');
   const { identityService } = require('../miniprogram/services/identity.service.ts');
@@ -16,7 +16,7 @@ exports.run = async () => {
   const app={globalData:{}}; const navigated=[];
   global.getApp=()=>app;
   global.getCurrentPages=()=>[{route:'pages/sessions/sessions'}];
-  global.wx={...oldWx,navigateTo:input=>navigated.push(input.url),stopPullDownRefresh(){},showToast(){}};
+  global.wx={...oldWx,navigateTo:input=>navigated.push(input.url),switchTab:input=>navigated.push(input.url),stopPullDownRefresh(){},showToast(){}};
   const saved={slots:appointmentService.getSlots,bookings:appointmentService.getBookings,reports:resultService.getReports,student:identityService.getStudent};
   try {
     const loginPage=component('../miniprogram/pages/account-login/account-login.ts');
@@ -100,6 +100,22 @@ exports.run = async () => {
     for(const status of ['cancelled','absent','withdrawn','completed','entered']) assert.equal(bookingPresentation({...booking,status}).usableCode,false);
     assert(bookingPresentation({...booking,status:'checked_in'}).statusHint.includes('完成测试'));
     const detail=component('../miniprogram/pages/booking-detail/booking-detail.ts');detail.setData({usableCode:true});detail.openCode();assert.equal(detail.data.codePopup,true);detail.closeCode();assert.equal(detail.data.codePopup,false);
+    assert.equal(cancelReasonText('timeout'),'超时未到场');assert.equal(cancelReasonText('场地维护，场次取消'),'场地维护，场次取消');assert.equal(cancelReasonText(undefined),'','取消原因缺省不显示');
+    const messages=component('../miniprogram/pages/messages/messages.ts');
+    app.globalData.bookingToChange='stale';
+    messages.setData({detail:{destination:{page:'sessions',action:'rebook',bookingId:'bk-42'}}});messages.openContext();
+    assert.equal(app.globalData.bookingToChange,'','带 bookingId 的重新预约也须清掉旧改约信息，直接选新场次');
+    assert(navigated.some(u=>(typeof u==='string'?u:u.url||'').includes('/pages/sessions/sessions')),'重新预约须跳到场次列表');
+    app.globalData.bookingToChange='stale';messages.setData({detail:{destination:{page:'sessions',action:'rebook'}}});messages.openContext();
+    assert.equal(app.globalData.bookingToChange,'','无 bookingId 的重新预约同样清掉陈旧改约上下文');
+    app.globalData.bookingToChange='';messages.setData({detail:{destination:{page:'sessions'}}});messages.openContext();
+    assert.equal(app.globalData.bookingToChange,'','普通通知跳转不应污染改约上下文');
+    const bookings=component('../miniprogram/pages/bookings/bookings.ts');
+    const { studentQueryService }=require('../miniprogram/services/student-query.service.ts');
+    const savedBookings=studentQueryService.bookings;
+    studentQueryService.bookings=async()=>({items:[{...booking,status:'cancelled',statusText:'已取消',cancelReason:'timeout'}],total:1,page:1,pageSize:20});
+    try { await bookings.refresh();assert.equal(bookings.data.visibleBookings[0].cancelReasonText,'超时未到场','预约列表须展示取消原因文案'); }
+    finally { studentQueryService.bookings=savedBookings; }
     const oldInterval=global.setInterval,oldClear=global.clearInterval;const cleared=[];
     try {
       let id=0;global.setInterval=()=>++id;global.clearInterval=value=>cleared.push(value);

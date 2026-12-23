@@ -42,6 +42,12 @@ export function bookingPresentation(booking: Booking, now = Date.now()) {
     nextAction:booking.status==='completed'?'results':booking.status==='cancelled'?'book':'',
     codeStatus:booking.status==='checked_in'?'已签到，预约码已核验':booking.status==='reserved' ? (now<start?'未到预约时段，预约码暂未生效':'签到时限已到，预约码已失效') : booking.status==='entered'?'已入场，预约码不再展示':booking.status==='completed'?'本次测试已完成，预约码已失效':'本次预约已失效'}
 }
+/** 取消原因文案：已知值取中文，未知值（后端后续下发）原样展示，避免空显示。 */
+export function cancelReasonText(reason?: string): string {
+  if (!reason) return ''
+  const labels: Record<string, string> = { timeout: '超时未到场' }
+  return labels[reason] || reason
+}
 export function updateTime(): string {
   const now=new Date()
   return [now.getHours(),now.getMinutes(),now.getSeconds()].map(part=>String(part).padStart(2,'0')).join(':')
