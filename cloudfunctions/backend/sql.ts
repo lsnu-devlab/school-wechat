@@ -94,7 +94,7 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
       lockStudent: id => lockStudent(client,id),
       lockSessions: ids => lockSessions(client,ids),
       async assertEligible(studentId,sessionId){
-        if(!(await client.query('SELECT s.id FROM fitness.sessions s WHERE s.id=$2 AND '+sessionEligibility('$1'),[studentId,sessionId])).rows.length)throw new BusinessError('FORBIDDEN','该场次不面向你的学院或年级开放')
+        if(!(await client.query('SELECT s.id FROM fitness.sessions s WHERE s.id=$2 AND '+sessionEligibility('$1'),[studentId,sessionId])).rows.length)throw new BusinessError('FORBIDDEN','该场次不面向你的学院、年级或校区开放')
       },
       now: () => dbNow(client),
       async getRequest(key) {

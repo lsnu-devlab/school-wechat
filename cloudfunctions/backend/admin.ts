@@ -1,6 +1,7 @@
 import {emergencyCancellation,notifyCancelledBookings} from './emergency-cancellation'
 import {notifySessionOpen} from './system-scheduler'
-import {requireCollege} from './access'
+import {requireCollege, staffCampus, collegeCampus} from './access'
+import { campusOfCollege, isCampus } from '../../shared/campus'
 import { randomUUID } from 'node:crypto'
 import { BusinessError } from '../core/errors'
 import { transaction, read, lockSessions, lockStudent, dbNow, millis, type SqlPool, type SqlClient } from './sql'
@@ -23,18 +24,21 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
   const studentClasses=createStudentClasses(pool)
   const scores=createScoreBrowser(pool)
   const collegeDispatch=createCollege(pool)
-  async function sessions(c:SqlClient,id?:string) {
-    return (await c.query(sessionSelect+(id?' WHERE s.id=$1':' ORDER BY s.start_at DESC'),id?[id]:[])).rows.map(adminSession)
+  async function sessions(c:SqlClient,id?:string,campus?:string|null) {
+    const params:unknown[]=[],where:string[]=[]
+    if(id){params.push(id);where.push('s.id=$'+params.length)}
+    if(campus){params.push(campus);where.push("(s.campus=$"+params.length+" OR s.campus='')")}
+    return (await c.query(sessionSelect+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY s.start_at DESC,s.id',params)).rows.map(adminSession)
   }
-  async function bookingPage(c:SqlClient,input:unknown) {
+  async function bookingPage(c:SqlClient,input:unknown,campus?:string|null) {
     const q=object(input),page=integer(q.page,1,100000),pageSize=integer(q.pageSize,1,100)
     const sessionId=q.sessionId?uuid(q.sessionId):null,search=q.search?text(q.search,100):''
     const attendance=q.attendance||'all'
     if(!['all','pending','signed'].includes(String(attendance)))bad()
-    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR b.credential_hash=$4) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND b.effective_status IN ('checked_in','entered','completed','withdrawn')))"
-    const params=[sessionId,search,attendance,hash(search)]
+    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR b.credential_hash=$4) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND b.effective_status IN ('checked_in','entered','completed','withdrawn'))) AND ($5='' OR EXISTS(SELECT 1 FROM fitness.sessions x WHERE x.id=b.session_id AND (x.campus=$5 OR x.campus='')))"
+    const params=[sessionId,search,attendance,hash(search),campus||'']
     const total=Number((await c.query('SELECT count(*) AS n'+filter,params)).rows[0].n)
-    const rows=(await c.query('SELECT b.*'+filter+' ORDER BY b.created_at,b.id LIMIT $5 OFFSET $6',[...params,pageSize,(page-1)*pageSize])).rows
+    const rows=(await c.query('SELECT b.*'+filter+' ORDER BY b.created_at,b.id LIMIT $6 OFFSET $7',[...params,pageSize,(page-1)*pageSize])).rows
     const people=(await c.query('SELECT * FROM fitness.students WHERE id=ANY($1::uuid[])',[rows.map(r=>r.student_id)])).rows
     const items=[]
     for(const row of rows)items.push(await adminBooking(c,row,decrypt,people.find(p=>p.id===row.student_id)))
@@ -43,7 +47,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
   }
   return {
     async dispatch(actor:Actor,action:string,args:unknown[]):Promise<unknown>{
-      if(actor.access?.level==='college'&&['getStatistics','exportStatistics'].includes(action)){const college=requireCollege(actor,'reports.view');if(action==='exportStatistics')requireCollege(actor,'reports.export');return statistics(pool,args[0],college)}
+      if(actor.access?.level==='college'&&['getStatistics','exportStatistics'].includes(action)){const college=requireCollege(actor,'reports.view');if(action==='exportStatistics')requireCollege(actor,'reports.export');return statistics(pool,args[0],college,collegeCampus(actor))}
       if(['getStudentScoreClassPage','getStudentScoreBatchPage','getStudentScorePage','getStudentScoreDetail','exportStudentScorePage'].includes(action))return scores(actor,action,args[0])
       if(action==='getStudentClassPage')return studentClasses(actor,args[0])
       if(actor.access?.level==='college'&&['getCollegeClassPage','getCollegeOverview','getStudentPage','getCollegeReportPage','exportCollegeReportPage'].includes(action))return collegeDispatch(actor,action,args)
@@ -120,9 +124,9 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           id:String(row.id),name:String(row.name),academicYear:String(row.academic_year_start)+'—'+(Number(row.academic_year_start)+1),
           sequence:Number(row.sequence),windowVersion:Number(row.exempt_window_version),opens:row.exempt_open_at,closes:row.exempt_close_at,reviewUntil:row.exempt_review_until,
         })))
-        case 'getSessions':return read(pool,c=>sessions(c))
+        case 'getSessions':return read(pool,c=>sessions(c,undefined,staffCampus(actor)))
         case 'getSession':return read(pool,async c=>{
-          const rows=await sessions(c,uuid(args[0]))
+          const rows=await sessions(c,uuid(args[0]),staffCampus(actor))
           if(!rows.length)throw new BusinessError('NOT_FOUND','场次不存在')
           return rows[0]
         })
@@ -136,6 +140,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             typeof input.location!=='string'||!input.location.trim()||input.location.trim().length>80)
             bad('请填写场次名称和测试地点，名称限50字、地点限80字')
           const title=text(input.title,50),location=text(input.location,80),day=date(input.date)
+          if(!isCampus(input.campus))bad('请选择场次所属校区')
+          const campus=input.campus
           const from=text(input.startTime,5),to=text(input.endTime,5)
           if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(to)||from>=to)bad('场次时间无效')
           const start=timestamp(day+'T'+from),end=timestamp(day+'T'+to),deadline=timestamp(input.bookingDeadline)
@@ -156,11 +162,12 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             if(Number(count.total)&&(Date.parse(String(original.start_at))!==start||Date.parse(String(original.end_at))!==end||original.location!==location))throw new BusinessError('CONFLICT','已有预约，不能修改日期、时段或地点')
             const savedColleges=(await c.query('SELECT college_id FROM fitness.session_colleges WHERE session_id=$1 ORDER BY college_id',[id])).rows.map(r=>r.college_id)
             if(Number(count.occupied)&&(JSON.stringify(savedColleges)!==JSON.stringify(collegeIds)||JSON.stringify([...(original.college_years as number[])].sort())!==JSON.stringify(collegeYears)))throw new BusinessError('CONFLICT','已有学生预约，不能修改学院或年级范围，请新建场次')
+            if(Number(count.occupied)&&String(original.campus||'')!==campus)throw new BusinessError('CONFLICT','已有学生预约，不能修改校区，请新建场次')
             if(capacity<Number(count.occupied))throw new BusinessError('CONFLICT','容量不能低于占用人数')
             roundId=String(original.round_id)
             if(input.roundId&&input.roundId!==roundId)bad('不能更换场次轮次')
-            await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
-              [id,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil)])
+            await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,campus=$10,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
+              [id,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus])
           }else{
             if(input.roundId)roundId=uuid(input.roundId)
             else{
@@ -168,8 +175,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
               if(rounds.length!==1)bad('请先创建轮次，并明确指定场次所属轮次')
               roundId=String(rounds[0].id)
             }
-            await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9)',
-              [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil)])
+            await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state,campus) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9,$11)',
+              [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus])
           }
           await c.query('UPDATE fitness.sessions SET college_years=$2,booking_open_at=$3 WHERE id=$1',[id,collegeYears,bookingOpenAt===null?null:new Date(bookingOpenAt)])
           await c.query('DELETE FROM fitness.session_colleges WHERE session_id=$1',[id])
@@ -188,14 +195,18 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           return (await sessions(c,id))[0]
         })
         case 'getBookings':return read(pool,async c=>{
-          const rows=(await c.query('SELECT * FROM fitness.booking_lifecycle'+(args[0]?' WHERE session_id=$1':'')+' ORDER BY created_at DESC',args[0]?[uuid(args[0])]:[])).rows
+          const campus=staffCampus(actor),sessionId=args[0]?uuid(args[0]):null
+          const params:unknown[]=[],where:string[]=[]
+          if(sessionId){params.push(sessionId);where.push('b.session_id=$'+params.length)}
+          if(campus){params.push(campus);where.push("(s.campus=$"+params.length+" OR s.campus='')")}
+          const rows=(await c.query('SELECT b.* FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id'+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY b.created_at DESC',params)).rows
           const result=[]
           for(const row of rows)result.push(await adminBooking(c,row,decrypt))
           return result
         })
-        case 'getBookingPage':return read(pool,c=>bookingPage(c,args[0]))
+        case 'getBookingPage':return read(pool,c=>bookingPage(c,args[0],staffCampus(actor)))
         case 'findCredential':return read(pool,async c=>{
-          const value=text(args[0],256).trim()
+          const value=text(args[0],256).trim(),campus=staffCampus(actor)
           // A short reference is usable only by authenticated check-in staff.
           // Never choose an arbitrary booking if two UUID prefixes collide.
           const rows=(await c.query(/^[0-9a-f]{10}$/i.test(value)
@@ -205,12 +216,17 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           if(rows.length>1)throw new BusinessError('INVALID_ARGUMENT','预约短码重复，请扫描二维码核验')
           const row=rows[0]
           if(!row)throw new BusinessError('NOT_FOUND','预约码无效或已更新')
+          if(campus){
+            const owner=(await c.query('SELECT campus FROM fitness.sessions WHERE id=$1',[row.session_id])).rows[0]
+            if(!owner||(owner.campus!==campus&&owner.campus!==''))throw new BusinessError('NOT_FOUND','预约码无效或已更新')
+          }
           return adminBooking(c,row,decrypt)
         })
         case 'changeBooking':return transaction(pool,async c=>{
           const id=uuid(args[0]),operation=text(args[1],20),version=integer(args[2])
           if(!['checkin','cancel'].includes(operation))bad()
           if(operation==='cancel')administrator(actor)
+          const campus=staffCampus(actor)
           const initial=(await c.query('SELECT * FROM fitness.bookings WHERE id=$1',[id])).rows[0]
           if(!initial)throw new BusinessError('NOT_FOUND','预约不存在')
           await lockStudent(c,String(initial.student_id))
@@ -222,6 +238,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           if(Number(row.version)!==version)throw new BusinessError('VERSION_CONFLICT','预约已更新')
           if(row.status!=='reserved')throw new BusinessError('BOOKING_STATE_CONFLICT','当前预约状态不能变更')
           const session=(await c.query('SELECT * FROM fitness.sessions WHERE id=$1',[row.session_id])).rows[0],now=await dbNow(c)
+          if(operation==='checkin'&&campus&&(!session||(session.campus!==campus&&session.campus!=='')))throw new BusinessError('NOT_FOUND','预约不存在或不在负责校区')
           const start=millis(session.start_at),deadline=checkInDeadline(start,millis(session.end_at),row.backfill_at?millis(row.backfill_at):undefined)
           if(operation==='checkin'&&session.state!=='open')throw new BusinessError('SESSION_UNAVAILABLE','场次未开放，不能签到')
           if(operation==='checkin'&&(now<start||now>=deadline))throw new BusinessError('CHECKIN_OUTSIDE_WINDOW','不在预约签到时段内')
@@ -239,7 +256,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           const ids=[...new Set(args[0].map(uuid))],patch=object(args[1]),college=text(patch.college,60),className=text(patch.className,60)
           const selected=(await c.query('SELECT id FROM fitness.students WHERE id=ANY($1::uuid[]) FOR UPDATE',[ids])).rows
           if(selected.length!==ids.length)throw new BusinessError('NOT_FOUND','部分学生已不存在')
-          await c.query('UPDATE fitness.students SET college=$2,class_name=$3,major=coalesce($4,major),version=version+1,updated_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[ids,college,className,patch.major?text(patch.major,100):null])
+          await c.query('UPDATE fitness.students SET college=$2,class_name=$3,major=coalesce($4,major),campus=CASE WHEN $5<>\'\' THEN $5 ELSE campus END,version=version+1,updated_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[ids,college,className,patch.major?text(patch.major,100):null,campusOfCollege(college)||''])
           return (await c.query('SELECT * FROM fitness.students WHERE id=ANY($1::uuid[]) ORDER BY student_no',[ids])).rows.map(student)
         })
         case 'getResultBatches':return read(pool,async c=>{

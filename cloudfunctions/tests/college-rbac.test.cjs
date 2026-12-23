@@ -246,9 +246,9 @@ test('学院统计按专业班级隔离且按权限导出，专业筛选保持�
 
 test('专业支持新旧名单导入与批量登记，修改仅返回选中的学生',async t=>{
  const f=await fixture(t)
- const original='学号,姓名,性别,年级,学院,班级\n20269901,测试甲,男,1,甲学院,一班'
+ const original='学号,姓名,性别,年级,学院,班级,校区\n20269901,测试甲,男,1,甲学院,一班,海棠校区'
  assert.equal(ok(await f.api(f.school,'admin','importStudents',[original])),1)
- const modern='学号,姓名,性别,年级,学院,班级,专业\n20269902,测试乙,女,2,甲学院,二班,登记专业'
+ const modern='学号,姓名,性别,年级,学院,班级,专业,校区\n20269902,测试乙,女,2,甲学院,二班,登记专业,海棠校区'
  assert.equal(ok(await f.api(f.school,'admin','importStudents',[modern])),1)
  const page=ok(await f.api(f.school,'admin','getStudentPage',[{page:1,pageSize:20,search:'202699'}]))
  assert.equal(page.items.find(s=>s.studentNo==='20269901').major,'')

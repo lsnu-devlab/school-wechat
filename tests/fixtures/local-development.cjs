@@ -14,7 +14,8 @@ exports.seedLocalAccounts=async(db,provider,studentIds,students,admin)=>{
   try{
     await account('super',['super_administrator'])
     await account('admin',['administrator'])
-    await account('teacher',['checkin_staff'])
+    const teacherId=await account('teacher',['checkin_staff'])
+    await db.query("INSERT INTO fitness.staff_campuses(account_id,campus) VALUES($1,'海棠校区')",[teacherId])
     await db.query('INSERT INTO fitness.colleges(id,name) SELECT gen_random_uuid(),college FROM fitness.students GROUP BY college ON CONFLICT(name) DO NOTHING')
     const collegeId=await account('college',['college_administrator'])
     await db.query("INSERT INTO fitness.college_access(account_id,college,permissions) VALUES($1,'人工智能与机器人学院',ARRAY['students.view','reports.view','reports.export'])",[collegeId])

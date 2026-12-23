@@ -26,5 +26,6 @@ export function createColleges(pool:SqlPool){
 }
 // 参数必须由调用方固定编号；不拼接任何用户输入。
 export function sessionEligibility(studentParameter:string){
-  return `EXISTS (SELECT 1 FROM fitness.students eligible_student WHERE eligible_student.id=${studentParameter} AND (cardinality(s.college_years)=0 OR eligible_student.college_year=ANY(s.college_years)) AND (NOT EXISTS(SELECT 1 FROM fitness.session_colleges sc WHERE sc.session_id=s.id) OR EXISTS(SELECT 1 FROM fitness.session_colleges sc JOIN fitness.colleges co ON co.id=sc.college_id WHERE sc.session_id=s.id AND co.name=eligible_student.college)))`
+  // 学生只能看到/预约本校区场次；历史测试数据空校区（场次或学生）沿用旧口径，不在此收紧。
+  return `EXISTS (SELECT 1 FROM fitness.students eligible_student WHERE eligible_student.id=${studentParameter} AND (cardinality(s.college_years)=0 OR eligible_student.college_year=ANY(s.college_years)) AND (s.campus='' OR eligible_student.campus='' OR s.campus=eligible_student.campus) AND (NOT EXISTS(SELECT 1 FROM fitness.session_colleges sc WHERE sc.session_id=s.id) OR EXISTS(SELECT 1 FROM fitness.session_colleges sc JOIN fitness.colleges co ON co.id=sc.college_id WHERE sc.session_id=s.id AND co.name=eligible_student.college)))`
 }

@@ -18,6 +18,7 @@ import type {
 } from '../services/admin'
 import { stateText } from '../../../miniprogram/admin/labels'
 import { toDateKey } from '../../../miniprogram/utils/booking-view'
+import { CAMPUSES, CAMPUS_LOCATIONS } from '../../../shared/campus'
 import { useResource, useMutation } from '../composables/resource'
 import ResourceError from '../components/ResourceError.vue'
 
@@ -32,6 +33,10 @@ async function saveWindow(){if(await run(()=>managementService.setExemptWindow({
 const roundVisible=ref(false),roundForm=reactive({name:'',academicYear:'',sequence:1})
 async function createRound(){if(await run(()=>managementService.createRound(roundForm))){roundVisible.value=false;await refreshRounds()}}
 const { busy, actionError, run } = useMutation()
+function onCampus(value: unknown) {
+  const campus = typeof value === 'string' ? value : ''
+  if (campus && campus in CAMPUS_LOCATIONS) form.location = CAMPUS_LOCATIONS[campus as keyof typeof CAMPUS_LOCATIONS]
+}
 const search = ref(''),
   state = ref('all'),
   date = ref(''),
@@ -50,6 +55,7 @@ function initial(): SessionInput {
     date,
     startTime: '14:00',
     endTime: '16:00',
+    campus: '',
     location: '',
     capacity: 30,
     state: 'open',
@@ -64,6 +70,7 @@ function changePage(value:{current:number}){current.value=value.current;void ref
 const selectedSessions=ref<string[]>([])
 const columns = [
   {colKey:'row-select',type:'multiple' as const,width:48},
+  { colKey:'campus',title:'校区',width:110 },
   { colKey:'scope',title:'适用学院 / 年级',width:230 },
   { colKey: 'title', title: '场次名称', width: 220 },
   { colKey: 'date', title: '日期 / 时段', width: 200 },
@@ -291,7 +298,11 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
             :disabled="!!editing?.booked"
         /></t-form-item>
       </div>
-      <t-form-item label="测试地点" required-mark
+      <t-form-item label="所属校区" required-mark
+        ><t-select v-model="form.campus" placeholder="请选择校区" :disabled="!!editing?.booked" @change="onCampus"
+          ><t-option v-for="campus in CAMPUSES" :key="campus" :value="campus" :label="campus" /></t-select
+        ></t-form-item
+      ><t-form-item label="测试地点" required-mark
         ><t-input
           v-model="form.location"
           :maxlength="80"
