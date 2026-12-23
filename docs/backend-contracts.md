@@ -41,6 +41,8 @@ previewEmergencyCancellation / confirmEmergencyCancellation（仅学校管理员
 
 电脑端 getSessionPage 支持可选 campus 精确筛选（不包含未设校区的旧场次）；非法校区返回 INVALID_ARGUMENT。该筛选供场次管理页按校区选择/全选停办范围使用，不影响学生端或现场教师的已有校区权限过滤。
 
+学校管理员全局校区筛选：getOverview({campus?}) 的今日占用、签到、待签到、近期场次和学院预约分布按校区过滤（待发布成绩批次为全校口径）；getBookingPage({...,campus?})、getStatistics({...,campus?}) / exportStatistics 仅对学校管理员生效，campus 必须是合法校区，非法值返回 INVALID_ARGUMENT；省略或空字符串仍为全校。学院管理员继续使用服务端固定的本院+本校区范围，忽略请求中的跨范围校区参数；现场教师仍用绑定校区，不能通过参数切换。统计图表与导出沿用同一 campus 范围。
+
 账号预录先创建禁用记录，外部成功后仅允许版本仍为初始值的记录激活；管理员停用会递增版本并阻止预录重试自动激活。远端失败后允许同 UID 重试，不重置已有密码。
 
 linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；远端身份查询后，在账号行锁内再次检查版本。冲突返回 VERSION_CONFLICT。关联只更新平台身份并递增版本，保留 disabled，不隐式启用；启用单独调用 setAccountDisabled(id,false,currentVersion)。旧 Web 缓存缺少 version 时会被拒绝，发布后需刷新页面。
