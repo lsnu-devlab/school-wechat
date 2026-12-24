@@ -47,6 +47,7 @@ export interface BookingPageQuery {
   sessionId?: string
   search?: string
   attendance?: 'all' | 'pending' | 'signed'
+  campus?: string
   /** 项目筛选：不传或 all 为全部，whole 为旧整场，其余为项目编码 */
   itemCode?: string
   page: number

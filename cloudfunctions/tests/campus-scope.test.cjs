@@ -112,7 +112,7 @@ test('学院预约名单只返回本院本校区记录，不返回预约码也�
   const ht=ok(await f.api(undefined,'auth','login',['student-ht',password])).accessToken
   const cross=ok(await f.api(undefined,'auth','login',['student-cross',password])).accessToken
   const haitangBooking=ok(await f.api(ht,'appointment','createBooking',[{slotId:f.haitang.id,requestId:randomUUID()}]))
-  ok(await f.api(cross,'appointment','createBooking',[{slotId:f.suqi.id,requestId:randomUUID()}]))
+  const crossBooking=ok(await f.api(cross,'appointment','createBooking',[{slotId:f.suqi.id,requestId:randomUUID()}]))
   await f.provision('college-ai-bookings',{role:'college_administrator',college:'人工智能与机器人学院',permissions:['students.view']})
   const token=ok(await f.api(undefined,'auth','login',['college-ai-bookings',password])).accessToken
   const page=ok(await f.api(token,'admin','getBookingPage',[{page:1,pageSize:20}]))
@@ -123,6 +123,16 @@ test('学院预约名单只返回本院本校区记录，不返回预约码也�
   const school=ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20}]))
   assert.equal(school.total,2)
   assert(school.items.some(item=>item.credential))
+  await f.db.query("UPDATE fitness.bookings SET item_code='sprint' WHERE id=$1",[crossBooking.id])
+  const schoolPage=(filters)=>f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20,...filters}])
+  assert.deepEqual(ok(await schoolPage({campus:'苏稽校区',itemCode:'sprint'})).items.map(item=>item.id),[crossBooking.id])
+  assert.equal(ok(await schoolPage({campus:'海棠校区',itemCode:'sprint'})).total,0)
+  denied(await schoolPage({campus:'东校区'}),'INVALID_ARGUMENT')
+  await f.db.query("UPDATE fitness.sessions SET campus='' WHERE id=$1",[f.suqi.id])
+  const legacy=ok(await f.api(token,'admin','getBookingPage',[{page:1,pageSize:20}]))
+  assert.deepEqual(legacy.items.map(item=>item.id),[haitangBooking.id],'旧场次无校区时仍须限制学生校区')
+  assert.equal(ok(await schoolPage({campus:'苏稽校区'})).total,0)
+  assert.equal(ok(await schoolPage({})).total,2)
   denied(await f.api(token,'checkin','getBookingPage',[{page:1,pageSize:20}]))
   denied(await f.api(token,'checkin','findCredential',[haitangBooking.credential]))
 })
