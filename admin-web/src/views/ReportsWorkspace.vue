@@ -4,15 +4,18 @@ import Statistics from './Statistics.vue'
 import StudentScores from './StudentScores.vue'
 import ResourceError from '../components/ResourceError.vue'
 import {managementService} from '../services/management'
+import {access} from '../services/auth'
 import {useResource} from '../composables/resource'
 import type {ProjectUsageResult} from '../../../shared/statistics'
 defineOptions({name:'StatisticsPage'})
+defineProps<{college?:boolean}>()
 defineEmits<{navigate:[value:string]}>()
 const tab=ref('summary')
 
 // 项目名额与签到统计依赖真实项目预约/签到数据（#74/#48）。后端未接入前只在本地开发服务开启预览，
 // 正式构建不显示该页签、也不请求接口；样例数据只存在于 tests/fixtures。
 const localPreview=import.meta.env.DEV&&/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(String(import.meta.env.VITE_CLOUD_FUNCTION_BASE_URL||''))
+const canPreview=computed(()=>localPreview&&(access.value?.level==='school'||(access.value?.level==='college'&&access.value.permissions.includes('reports.view'))))
 const emptyUsage:ProjectUsageResult={available:false,rows:[],total:0,page:1,pageSize:20,summary:{quota:0,occupied:0,checkedIn:0,checkInRate:null},filters:{dates:[],projects:[]}}
 const usageDate=ref('')
 const usageProject=ref('all')
@@ -22,7 +25,8 @@ const {data:usage,loading,error,refresh}=useResource(()=>managementService.getPr
   ...(usageDate.value?{date:usageDate.value}:{}),
   ...(usageProject.value==='all'?{}:{project:usageProject.value}),
 }),emptyUsage)
-watch(tab,value=>{if(value==='quota'&&localPreview)void refresh()})
+watch(tab,value=>{if(value==='quota'&&canPreview.value)void refresh()})
+watch(canPreview,allowed=>{if(!allowed&&tab.value==='quota')tab.value='summary'})
 const usageSummary=computed(()=>usage.value.summary)
 const usageTable=computed(()=>usage.value.rows.map(row=>({...row,rowKey:row.date+'|'+row.college+'|'+row.project})))
 const pagination=computed(()=>({current:usage.value.page,pageSize:usage.value.pageSize,total:usage.value.total,showPageSize:false}))
@@ -43,13 +47,13 @@ const usageColumns=[
 </script>
 <template>
  <t-tabs v-model="tab" style="margin-bottom:24px">
-  <t-tab-panel value="summary" label="总体报表"/>
-  <t-tab-panel value="single" label="单项分析"/>
-  <t-tab-panel value="history" label="历年对比"/>
-  <t-tab-panel value="details" label="学生明细"/>
-  <t-tab-panel v-if="localPreview" value="quota" label="项目名额与签到"/>
+  <t-tab-panel value="summary" :label="college?'本院统计报表':'总体报表'"/>
+  <t-tab-panel v-if="!college" value="single" label="单项分析"/>
+  <t-tab-panel v-if="!college" value="history" label="历年对比"/>
+  <t-tab-panel value="details" :label="college?'完整体质数据与导出':'学生明细'"/>
+  <t-tab-panel v-if="canPreview" value="quota" label="项目名额与签到"/>
  </t-tabs>
- <section v-if="localPreview && tab==='quota'" class="panel">
+ <section v-if="canPreview && tab==='quota'" class="panel">
   <div class="page-heading"><div><h1>项目名额与签到</h1><p class="subtitle">按日期和项目核对名额、占用与签到率</p></div></div>
   <ResourceError :error="error" @retry="refresh"/>
   <div class="toolbar">
