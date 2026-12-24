@@ -44,7 +44,6 @@ export interface BookingPageQuery {
   sessionId?: string
   search?: string
   attendance?: 'all' | 'pending' | 'signed'
-  campus?: string
   page: number
   pageSize: number
 }

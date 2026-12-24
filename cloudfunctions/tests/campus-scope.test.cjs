@@ -133,7 +133,7 @@ test('学校端场次分页支持按校区筛选，非法校区拒绝',async t=>
   denied(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20,campus:'东校区'}]),'INVALID_ARGUMENT')
 })
 
-test('学校端概览、预约名单和统计支持统一校区筛选，非法校区拒绝',async t=>{
+test('学校端概览和统计支持统一校区筛选，非法校区拒绝',async t=>{
   const f=await fixture(t)
   await f.provision('student-overview-ht',{studentId:f.byNo('20260001').id})
   await f.provision('student-overview-sq',{studentId:f.byNo('20260002').id})
@@ -155,19 +155,6 @@ test('学校端概览、预约名单和统计支持统一校区筛选，非法�
   const allOverview=ok(await f.api(f.school.token,'admin','getOverview',[{}]))
   assert.equal(allOverview.booked,2);assert.equal(allOverview.signed,2);assert.equal(allOverview.sessions.length,2)
   denied(await f.api(f.school.token,'admin','getOverview',[{campus:'东校区'}]),'INVALID_ARGUMENT')
-  // 学校端预约名单按校区过滤；教师/学院仍使用自身授权范围。
-  const htBookings=ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20,campus:'海棠校区'}]))
-  assert.equal(htBookings.total,1);assert.equal(htBookings.items[0].student.studentNo,'20260001')
-  const sqBookings=ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20,campus:'苏稽校区'}]))
-  assert.equal(sqBookings.total,1);assert.equal(sqBookings.items[0].student.studentNo,'20260002')
-  assert.equal(ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20}])).total,2)
-  denied(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20,campus:'东校区'}]),'INVALID_ARGUMENT')
-  // 学校管理员主动筛选校区时与场次/概览/统计一致：未设校区的旧场次不混入指定校区。
-  await f.db.query("UPDATE fitness.sessions SET campus='' WHERE id=$1",[f.suqi.id])
-  assert.equal(ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20,campus:'海棠校区'}])).total,1)
-  assert.equal(ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20,campus:'苏稽校区'}])).total,0)
-  assert.equal(ok(await f.api(f.school.token,'admin','getBookingPage',[{page:1,pageSize:20}])).total,2)
-  await f.db.query("UPDATE fitness.sessions SET campus='苏稽校区' WHERE id=$1",[f.suqi.id])
   // 体测统计用已发布成绩验证同一校区口径。
   const batch=randomUUID()
   await f.db.query("INSERT INTO fitness.result_batches(id,name,academic_year_start,test_date,published,published_at,published_by,created_by) VALUES($1,'校区统计',2026,current_date,true,clock_timestamp(),$2,$2)",[batch,f.school.id])

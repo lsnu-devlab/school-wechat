@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RefreshButton from '../components/RefreshButton.vue'
 defineOptions({ name: 'BookingsPage' })
-import { computed, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onBeforeUnmount, ref } from 'vue'
 import { DownloadIcon } from 'tdesign-icons-vue-next'
 import { adminService } from '../services/admin'
 import {managementService} from '../services/management'
@@ -14,7 +14,6 @@ import {
 import { useResource, useMutation } from '../composables/resource'
 import { downloadCsv } from '../utils/files'
 import ResourceError from '../components/ResourceError.vue'
-import { campusFilter } from '../composables/campus-filter'
 defineEmits<{ navigate: [value: string] }>()
 const search = ref(''),
   sessionId = ref('all'),
@@ -23,7 +22,6 @@ const search = ref(''),
 const bookingQuery = (page: number, pageSize=20): BookingPageQuery => ({
   page,pageSize,search:search.value.trim(),attendance:status.value,
   ...(sessionId.value==='all'?{}:{sessionId:sessionId.value}),
-  ...(campusFilter.value?{campus:campusFilter.value}:{}),
 })
 const { data, loading, error, refresh } = useResource(
   async()=>{const result=await adminService.getBookingPage(bookingQuery(current.value));return [result.sessions||[],result] as [AdminSession[],BookingPage]},
@@ -47,9 +45,8 @@ function searchChanged(){cancelSearch();searchTimer=setTimeout(()=>{searchTimer=
 onDeactivated(cancelSearch)
 onBeforeUnmount(cancelSearch)
 const optionVisible=ref(false),optionRows=ref<AdminSession[]>([]),optionPage=ref(1),optionTotal=ref(0),optionSearch=ref(''),optionLoading=ref(false),optionError=ref(''),selectedSessionLabel=ref('全部场次')
-async function loadOptions(page=1){if(optionLoading.value)return;optionPage.value=page;optionLoading.value=true;optionError.value='';try{const r=await managementService.getSessionPage({page,pageSize:20,search:optionSearch.value,...(campusFilter.value?{campus:campusFilter.value}:{})});optionRows.value=r.items;optionTotal.value=r.total}catch(e){optionError.value=e instanceof Error?e.message:'加载失败'}finally{optionLoading.value=false}}
+async function loadOptions(page=1){if(optionLoading.value)return;optionPage.value=page;optionLoading.value=true;optionError.value='';try{const r=await managementService.getSessionPage({page,pageSize:20,search:optionSearch.value});optionRows.value=r.items;optionTotal.value=r.total}catch(e){optionError.value=e instanceof Error?e.message:'加载失败'}finally{optionLoading.value=false}}
 function openOptions(){optionVisible.value=true;void loadOptions(1)}
-watch(campusFilter,()=>{optionVisible.value=false;sessionId.value='all';selectedSessionLabel.value='全部场次';filterChanged()})
 function chooseSession(row:AdminSession|null){sessionId.value=row?.id||'all';selectedSessionLabel.value=row?row.date+' '+row.startTime+' '+row.title:'全部场次';optionVisible.value=false;filterChanged()}
 const columns = [
   { colKey: 'student', title: '学生', width: 170 },
