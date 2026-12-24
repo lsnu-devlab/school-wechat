@@ -97,7 +97,7 @@ export function canOpenPage(id:PageId,access:AccessContext|null):boolean {
   if(['accounts','ai-settings','access-logs','automation'].includes(id))return false
   if(access?.level==='school')return id!=='college-statistics'&&id!=='college-reports'
   if(access?.level!=='college')return false
-  return id==='health-alerts'||(id==='health-archives'&&access.permissions.includes('reports.view'))||id==='exemptions'||id==='notifications'||id==='overview'||(id==='students'&&access.permissions.includes('students.view'))||(['college-reports','college-statistics'].includes(id)&&access.permissions.includes('reports.view'))
+  return id==='health-alerts'||(id==='health-archives'&&access.permissions.includes('reports.view'))||id==='exemptions'||id==='notifications'||id==='overview'||(id==='students'&&access.permissions.includes('students.view'))||(id==='bookings'&&access.permissions.includes('students.view'))||(['college-reports','college-statistics'].includes(id)&&access.permissions.includes('reports.view'))
 }
 export function isPageId(value: unknown): value is PageId {
   return pages.some((page) => page.id === value)

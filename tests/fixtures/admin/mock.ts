@@ -18,6 +18,7 @@ import { ServiceError } from '../../../miniprogram/services/service-error'
 import { evaluateReport } from '../../../miniprogram/domain/scoring'
 import { toDateKey } from '../../../miniprogram/utils/booking-view'
 import { parseCsv, csvHeaders } from '../../../miniprogram/admin/services/csv'
+import { bookingProjects, isBookingProjectCode, wholeSessionProject } from '../../../shared/booking-projects'
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 function fail(message: string): never {
@@ -79,6 +80,7 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
             ? 'session-3'
             : 'session-4'
     const signed = sessionId === 'session-1' && i > 0 && (i < 5 || i % 3 !== 0)
+    const project = i % 3 === 0 ? undefined : bookingProjects[i % bookingProjects.length]
     return {
       id: 'registration-' + (i + 1),
       sessionId,
@@ -88,6 +90,7 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
       status: signed ? 'checked_in' : 'reserved',
       version: 1,
       checkedInAt: signed ? today + 'T09:00:00' : undefined,
+      ...(project ? { itemCode: project.id, itemName: project.name } : {}),
     }
   })
   function sampleRecord(student: AdminStudent): ResultRecord {
@@ -335,6 +338,13 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
       )
         fail('分页参数有误')
       const keyword = (query.search || '').trim()
+      const itemCode = query.itemCode || 'all'
+      if (
+        itemCode !== 'all' &&
+        itemCode !== wholeSessionProject &&
+        !isBookingProjectCode(itemCode)
+      )
+        fail('项目筛选条件有误')
       const list = bookings.filter(
         (item) =>
           (!query.sessionId || item.sessionId === query.sessionId) &&
@@ -342,7 +352,11 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
             [item.student.name, item.student.studentNo, item.credential].some(
               (value) => value.includes(keyword),
             )) &&
-          matchesAttendance(item.status, query.attendance || 'all'),
+          matchesAttendance(item.status, query.attendance || 'all') &&
+          (itemCode === 'all' ||
+            (itemCode === wholeSessionProject
+              ? !item.itemCode
+              : item.itemCode === itemCode)),
       )
       const page = Math.min(
         query.page,

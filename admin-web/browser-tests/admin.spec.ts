@@ -174,7 +174,9 @@ test('系统管理员分配学院导出权限，学院菜单、深链接和导�
   await page.getByRole('button',{name:'登录',exact:true}).click()
   await expect(page.getByRole('heading',{name:'本院工作概览',exact:true})).toBeVisible()
   const sidebar=page.locator('.sidebar')
-  for(const name of ['账号管理','场次配置','预约查询','成绩导入','成绩管理'])await expect(sidebar.getByText(name,{exact:true})).toHaveCount(0)
+  for(const name of ['账号管理','场次配置','成绩导入','成绩管理'])await expect(sidebar.getByText(name,{exact:true})).toHaveCount(0)
+  await openSidebar(page,'预约查询')
+  await expect(page.getByRole('heading',{name:'预约查询',exact:true})).toBeVisible()
   await page.goto('/#accounts')
   await expect(page.getByRole('heading',{name:'本院工作概览',exact:true})).toBeVisible()
   await expect(page).toHaveURL(/#overview$/)
@@ -298,6 +300,138 @@ test('预约查询按服务端分页并随筛选重查，不调用全量预约�
  await page.getByRole('button',{name:'全部场次',exact:true}).click()
  await expect.poll(()=>requests.find(r=>r.action==='getSessionPage')?.args[0]).toMatchObject({page:1,pageSize:20})
  await page.locator('.t-dialog').getByRole('button',{name:'全部场次',exact:true}).click()
+})
+test('预约查询按项目筛选回第一页，列表与导出共用条件且旧整场可查', async ({ page }) => {
+  test.setTimeout(60000)
+  const requests: { action: string; args: Record<string, unknown>[] }[] = []
+  page.on('request', (request) => {
+    if (request.method() !== 'POST') return
+    try {
+      const body = request.postDataJSON()
+      if (body.action === 'getBookingPage') requests.push(body)
+    } catch {}
+  })
+  await page.goto('/#bookings')
+  await expect(page.getByText('共 150 条预约记录', { exact: true })).toBeVisible()
+  const projectSelect = page.locator('.toolbar .t-select__wrap').first()
+  await projectSelect.click()
+  expect(await page.locator('.t-select-option').allTextContents()).toEqual([
+    '全部项目',
+    '肺活量',
+    '50米跑',
+    '坐位体前屈',
+    '立定跳远',
+    '引体向上',
+    '仰卧起坐',
+    '800米跑',
+    '1000米跑',
+    '整场',
+  ])
+  await page.locator('.t-select-option').filter({ hasText: /^整场$/ }).click()
+  await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1, itemCode: 'whole' })
+  await expect(page.getByText('共 50 条预约记录', { exact: true })).toBeVisible()
+  await expect(page.locator('.table-wrap thead')).toContainText('项目')
+  const wholeRows = page.locator('.table-wrap tbody tr')
+  await expect(wholeRows).toHaveCount(20)
+  expect((await wholeRows.allTextContents()).every((text) => text.includes('整场'))).toBe(true)
+  await page.locator('.t-pagination__number').filter({ hasText: /^2$/ }).click()
+  await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 2, itemCode: 'whole' })
+  await projectSelect.click()
+  await page.locator('.t-select-option').filter({ hasText: /^肺活量$/ }).click()
+  await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1, itemCode: 'vital' })
+  await expect(page.getByText('共 12 条预约记录', { exact: true })).toBeVisible()
+  const projectRows = page.locator('.table-wrap tbody tr')
+  await expect(projectRows).toHaveCount(12)
+  expect((await projectRows.allTextContents()).every((text) => text.includes('肺活量'))).toBe(true)
+  const projectDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前名单' }).click()
+  const projectCsv = parseCsv(await readFile((await (await projectDownload).path())!, 'utf8'))
+  expect(projectCsv[0]).toEqual([
+    '学号', '姓名', '学院', '班级', '测试日期', '时段', '地点', '项目', '预约码', '状态',
+  ])
+  expect(projectCsv).toHaveLength(13)
+  expect(projectCsv.slice(1).every((row) => row[7] === '肺活量')).toBe(true)
+  expect(requests.some((request) => request.args[0].pageSize === 100 && request.args[0].page === 1 && request.args[0].itemCode === 'vital')).toBe(true)
+  await projectSelect.click()
+  await page.locator('.t-select-option').filter({ hasText: /^整场$/ }).click()
+  await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1, itemCode: 'whole' })
+  const wholeDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前名单' }).click()
+  const wholeCsv = parseCsv(await readFile((await (await wholeDownload).path())!, 'utf8'))
+  expect(wholeCsv).toHaveLength(51)
+  expect(wholeCsv.slice(1).every((row) => row[7] === '整场' && row[0] && row[4] && row[5] && !row[5].includes('undefined'))).toBe(true)
+  expect(requests.some((request) => request.args[0].pageSize === 100 && request.args[0].page === 1 && request.args[0].itemCode === 'whole')).toBe(true)
+  await projectSelect.click()
+  await page.locator('.t-select-option').filter({ hasText: /^全部项目$/ }).click()
+  await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1 })
+  expect(requests.at(-1)?.args[0]).not.toHaveProperty('itemCode')
+  await expect(page.getByText('共 150 条预约记录', { exact: true })).toBeVisible()
+})
+test('学院预约查询和导出只包含本院记录并保持项目筛选', async ({ page, request }) => {
+  test.setTimeout(90000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const base = `http://127.0.0.1:${process.env.TEST_SQL_PORT || '5190'}`
+  const system = (await (await request.post(base + '/auth', {
+    data: { action: 'login', args: ['system-test', 'System-test-123!'] },
+  })).json()).data.accessToken as string
+  const provision = async (username: string, permissions: string[]) => {
+    const response = await request.post(base + '/auth', {
+      data: {
+        action: 'provisionAccount',
+        accessToken: system,
+        args: [{ username, password: 'Browser-test-password-123!', role: 'college_administrator', college: '人工智能与机器人学院', permissions }],
+      },
+    })
+    expect((await response.json()).success).toBe(true)
+  }
+  await provision('college-bookings', ['students.view', 'reports.view'])
+  await provision('college-no-bookings', ['reports.view'])
+  const login = async (username: string) => {
+    await page.getByPlaceholder('请输入管理员账号').fill(username)
+    await page.getByPlaceholder('请输入密码').fill('Browser-test-password-123!')
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+  }
+  await page.getByRole('button', { name: '退出登录', exact: true }).click()
+  await login('college-bookings')
+  await expect(page.getByRole('heading', { name: '本院工作概览', exact: true })).toBeVisible()
+  await openSidebar(page, '预约查询')
+  await expect(page.getByRole('heading', { name: '预约查询', exact: true })).toBeVisible()
+  await expect(page.getByText('共 76 条预约记录', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '全部场次', exact: true })).toHaveCount(0)
+  await expect(page.locator('.table-wrap thead')).not.toContainText('预约码')
+  await expect(page.getByPlaceholder('搜索姓名或学号', { exact: true })).toBeVisible()
+  for (const college of ['经济管理学院', '外国语学院', '电子信息与人工智能学院', '文学与新闻学院', '数学与信息科学学院', '体育学院']) {
+    await expect(page.getByRole('row').filter({ hasText: college })).toHaveCount(0)
+  }
+  const allDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前名单' }).click()
+  const allRows = parseCsv(await readFile((await (await allDownload).path())!, 'utf8'))
+  expect(allRows).toHaveLength(77)
+  expect(allRows[0]).toEqual(['学号', '姓名', '学院', '班级', '测试日期', '时段', '地点', '项目', '状态'])
+  expect(allRows.slice(1).every((row) => row[2] === '人工智能与机器人学院' && row[7] && !row[7].includes('undefined'))).toBe(true)
+  const projectSelect = page.locator('.toolbar .t-select__wrap').first()
+  await projectSelect.click()
+  await page.locator('.t-select-option').filter({ hasText: /^50米跑$/ }).click()
+  await expect(page.getByText('共 1 条预约记录', { exact: true })).toBeVisible()
+  const studentRow = page.getByRole('row').filter({ hasText: '李同学' })
+  await expect(studentRow).toContainText('人工智能与机器人学院')
+  await expect(studentRow).toContainText('50米跑')
+  const projectDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前名单' }).click()
+  const projectRows = parseCsv(await readFile((await (await projectDownload).path())!, 'utf8'))
+  expect(projectRows).toHaveLength(2)
+  expect(projectRows[1]?.[0]).toBe('2026001002')
+  expect(projectRows[1]?.[2]).toBe('人工智能与机器人学院')
+  expect(projectRows[1]?.[7]).toBe('50米跑')
+  await page.getByRole('button', { name: '退出登录', exact: true }).click()
+  await login('college-no-bookings')
+  await expect(page.getByRole('heading', { name: '本院工作概览', exact: true })).toBeVisible()
+  await expect(page.locator('.sidebar').getByText('预约查询', { exact: true })).toHaveCount(0)
+  await page.goto('/#bookings')
+  await expect(page).toHaveURL(/#overview$/)
+  await expect(page.getByRole('heading', { name: '本院工作概览', exact: true })).toBeVisible()
+  expect(errors).toEqual([])
 })
 test('账号管理支持预录教师并按版本停用',async({page})=>{
  await openSidebar(page,'账号管理')

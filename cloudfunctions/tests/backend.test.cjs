@@ -324,7 +324,7 @@ test('预约分页在数据库限制读取量，学生信息批量装配且筛�
  const first=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20}],admin.accessToken))
  assert.equal(first.total,25);assert.equal(first.items.length,20)
  assert.equal(queries.filter(sql=>sql.startsWith('SELECT * FROM fitness.students')).length,1)
- assert(queries.some(sql=>sql.includes('LIMIT $6 OFFSET $7')))
+ assert(queries.some(sql=>/LIMIT \$\d+ OFFSET \$\d+/.test(sql)&&sql.includes('b.item_code')))
  const next=ok(await f.api('admin','getBookingPage',[{page:2,pageSize:20}],admin.accessToken))
  assert.equal(next.items.length,5);assert(next.items.every(row=>!first.items.some(old=>old.id===row.id)))
  const filtered=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,search:'900024',attendance:'pending'}],admin.accessToken))
@@ -332,6 +332,27 @@ test('预约分页在数据库限制读取量，学生信息批量装配且筛�
  await f.db.query("UPDATE fitness.bookings SET status='withdrawn' WHERE id=$1",[filtered.items[0].id])
  const signed=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,search:'900024',attendance:'signed'}],admin.accessToken))
  assert.equal(signed.total,1,'服务端分页保留原已签到筛选对历史/结束状态的兼容口径')
+})
+test('预约分页按模拟项目字段筛选，旧整场保持可查且条件在数据库分页前生效',async t=>{
+ const f=await fixture(t),admin=await login(f)
+ const round=ok(await f.api('admin','createRound',[{name:'项目分页',academicYear:'2026—2027'}],admin.accessToken))
+ const slot=ok(await f.api('admin','saveSession',[{...sessionInput(),capacity:30,roundId:round.id}],admin.accessToken))
+ const rows=[['vital','测试甲'],['vital','测试乙'],['sprint','测试丙'],[null,'整场丁'],[null,'整场戊']]
+ for(const [index,[itemCode,name]] of rows.entries()){
+   const student=randomUUID(),hash=require('node:crypto').createHash('sha256').update('project-page-'+index).digest('hex')
+   await f.db.query("INSERT INTO fitness.students(id,student_no,name,college,class_name) VALUES($1,$2,$3,'学院','班级')",[student,String(910000+index),name])
+   await f.db.query("INSERT INTO fitness.bookings(id,student_id,round_id,session_id,status,credential_hash,item_code) VALUES($1,$2,$3,$4,'reserved',$5,$6)",[randomUUID(),student,round.id,slot.id,hash,itemCode])
+ }
+ assert.equal(ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20}],admin.accessToken)).total,5)
+ const vital=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,itemCode:'vital'}],admin.accessToken))
+ assert.equal(vital.total,2);assert(vital.items.every(r=>r.itemCode==='vital'&&r.itemName==='肺活量'))
+ const second=ok(await f.api('admin','getBookingPage',[{page:2,pageSize:1,itemCode:'vital'}],admin.accessToken))
+ assert.equal(second.total,2);assert.equal(second.items.length,1);assert.equal(second.items[0].itemCode,'vital');assert.notEqual(second.items[0].id,vital.items[0].id)
+ const whole=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,itemCode:'whole'}],admin.accessToken))
+ assert.equal(whole.total,2);assert(whole.items.every(r=>!r.itemCode&&r.itemName===undefined))
+ const filtered=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,itemCode:'sprint',search:'测试丙'}],admin.accessToken))
+ assert.equal(filtered.total,1);assert.equal(filtered.items[0].itemName,'50米跑')
+ error(await f.api('admin','getBookingPage',[{page:1,pageSize:20,itemCode:'unknown'}],admin.accessToken),'INVALID_ARGUMENT')
 })
 test('取消截止独立配置且不晚于场次开始',async t=>{
  const f=await fixture(t),admin=await login(f)
