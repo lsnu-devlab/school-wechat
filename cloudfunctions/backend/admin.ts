@@ -58,16 +58,25 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
         case 'getAiSettings':return getAiSettings(pool,actor)
         case 'saveAiSettings':return saveAiSettings(pool,actor,args[0])
         case 'exportStatistics':
-        case 'getStatistics':return statistics(pool,args[0])
+        case 'getStatistics':{
+          // 学校管理员可按全局校区筛选；未传 campus 或传空保持全校范围。
+          const q=args[0]===undefined?{}:object(args[0]),campus=q.campus===undefined||q.campus===''?null:text(q.campus,10)
+          if(campus!==null&&!isCampus(campus))bad('校区参数有误')
+          return statistics(pool,args[0],undefined,campus)
+        }
         case 'getColleges':return colleges.list(actor)
         case 'saveCollege':return colleges.save(actor,args[0])
         case 'getOverview':return read(pool,async c=>{
+          const q=args[0]===undefined?{}:object(args[0]),campus=q.campus===undefined||q.campus===''?null:text(q.campus,10)
+          if(campus!==null&&!isCampus(campus))bad('校区参数有误')
           const day=(await c.query("SELECT (clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date::text AS day")).rows[0].day
-          const counts=(await c.query("SELECT coalesce(sum(a.occupied_count),0) AS booked,coalesce(sum(a.checked_in_count),0) AS signed,(SELECT count(*) FROM fitness.booking_lifecycle b JOIN fitness.sessions x ON x.id=b.session_id WHERE b.effective_status='reserved' AND (x.start_at AT TIME ZONE 'Asia/Shanghai')::date=$1::date) AS pending FROM fitness.sessions s JOIN fitness.session_attendance a ON a.session_id=s.id WHERE (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$1::date",[day])).rows[0]
+          const scope=" AND ($2::text IS NULL OR %s.campus=$2)"
+          const counts=(await c.query("SELECT coalesce(sum(a.occupied_count),0) AS booked,coalesce(sum(a.checked_in_count),0) AS signed FROM fitness.sessions s JOIN fitness.session_attendance a ON a.session_id=s.id WHERE (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$1::date"+scope.replace('%s','s'),[day,campus])).rows[0]
+          const pendingCount=(await c.query("SELECT count(*) AS n FROM fitness.booking_lifecycle b JOIN fitness.sessions x ON x.id=b.session_id WHERE b.effective_status='reserved' AND (x.start_at AT TIME ZONE 'Asia/Shanghai')::date=$1::date"+scope.replace('%s','x'),[day,campus])).rows[0].n
           const pendingBatches=Number((await c.query('SELECT count(*) AS n FROM fitness.result_batches WHERE NOT published')).rows[0].n)
-          const recent=(await c.query(sessionSelect+" WHERE (s.start_at AT TIME ZONE 'Asia/Shanghai')::date >= $1::date ORDER BY s.start_at,s.id LIMIT 5",[day])).rows.map(adminSession)
-          const colleges=(await c.query('SELECT s.college AS name,count(*) AS count FROM fitness.bookings b JOIN fitness.students s ON s.id=b.student_id GROUP BY s.college ORDER BY s.college')).rows.map(r=>({name:String(r.name),count:Number(r.count)}))
-          return {day,booked:Number(counts.booked),signed:Number(counts.signed),pending:Number(counts.pending),pendingBatches,sessions:recent,colleges}
+          const recent=(await c.query(sessionSelect+" WHERE (s.start_at AT TIME ZONE 'Asia/Shanghai')::date >= $1::date"+scope.replace('%s','s')+" ORDER BY s.start_at,s.id LIMIT 5",[day,campus])).rows.map(adminSession)
+          const colleges=(await c.query('SELECT s.college AS name,count(*) AS count FROM fitness.bookings b JOIN fitness.students s ON s.id=b.student_id JOIN fitness.sessions x ON x.id=b.session_id WHERE ($1::text IS NULL OR x.campus=$1) GROUP BY s.college ORDER BY s.college',[campus])).rows.map(r=>({name:String(r.name),count:Number(r.count)}))
+          return {day,booked:Number(counts.booked),signed:Number(counts.signed),pending:Number(pendingCount),pendingBatches,sessions:recent,colleges}
         })
         case 'getStudentPage':return read(pool,async c=>{
           const q=object(args[0]),page=integer(q.page,1,100000),pageSize=integer(q.pageSize,1,100)

@@ -16,7 +16,7 @@ export const managementService = {
   getCollegeOverview:()=>callCloud<CollegeOverview>('admin','getCollegeOverview'),
   getCollegeReportPage:(query:PageQuery & {academicYear?:string;className?:string},exporting=false)=>callCloud<PageResult<CollegeReportRow>>('admin',exporting?'exportCollegeReportPage':'getCollegeReportPage',[query]),
   setAccountAccess:(input:AccountAccessInput)=>callCloud<{id:string;version:number}>('auth','setAccountAccess',[input]),
-  getOverview: () => callCloud<ReadResult<'getOverview'>>('admin','getOverview'),
+  getOverview: (campus?:string) => callCloud<ReadResult<'getOverview'>>('admin','getOverview',campus?[{campus}]:[]),
   getStudentPage: (query:PageQuery & {college?:string;className?:string}) => callCloud<ReadResult<'getStudentPage'>>('admin','getStudentPage',[query]),
   getSessionPage: (query:PageQuery & {state?:string;date?:string;campus?:string}) => callCloud<ReadResult<'getSessionPage'>>('admin','getSessionPage',[query]),
   getResultBatchPage: (query:PageQuery & {published?:boolean}) => callCloud<ReadResult<'getResultBatchPage'>>('admin','getResultBatchPage',[query]),

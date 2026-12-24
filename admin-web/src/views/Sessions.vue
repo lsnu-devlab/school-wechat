@@ -18,14 +18,14 @@ import type {
 } from '../services/admin'
 import { stateText } from '../../../miniprogram/admin/labels'
 import { toDateKey } from '../../../miniprogram/utils/booking-view'
-import { CAMPUSES, CAMPUS_LOCATIONS } from '../../../shared/campus'
+import { CAMPUSES, campusVenue, isCampus } from '../../../shared/campus'
+import { campusFilter, campusOptions, setCampus } from '../composables/campus-filter'
 import { useResource, useMutation } from '../composables/resource'
 import ResourceError from '../components/ResourceError.vue'
 import { emergencyCancellationSessionLimit } from '../../../shared/booking'
 
 defineEmits<{ navigate: [value: string] }>()
 const current=ref(1)
-const campusFilter=ref('')
 const {data,loading,error,refresh}=useResource(()=>managementService.getSessionPage({page:current.value,pageSize:20,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),...(campusFilter.value?{campus:campusFilter.value}:{})}),{items:[] as AdminSession[],total:0})
 const {data:rounds,error:roundError,refresh:refreshRounds}=useResource(()=>managementService.getRounds(),[] as import('../services/management').Round[])
 const {data:colleges,error:collegeError,refresh:refreshColleges}=useResource(()=>managementService.getColleges(),[] as import('../../../shared/colleges').College[])
@@ -36,8 +36,7 @@ const roundVisible=ref(false),roundForm=reactive({name:'',academicYear:'',sequen
 async function createRound(){if(await run(()=>managementService.createRound(roundForm))){roundVisible.value=false;await refreshRounds()}}
 const { busy, actionError, run } = useMutation()
 function onCampus(value: unknown) {
-  const campus = typeof value === 'string' ? value : ''
-  if (campus && campus in CAMPUS_LOCATIONS) form.location = CAMPUS_LOCATIONS[campus as keyof typeof CAMPUS_LOCATIONS]
+  if (isCampus(value)) form.location = campusVenue(value)
 }
 const search = ref(''),
   state = ref('all'),
@@ -76,6 +75,8 @@ const selectedSessionRows=computed(()=>selectedSessions.value.map(id=>selectedRo
 const selectingAll=ref(false),selectAllError=ref('')
 let selectionVersion=0
 function filterChanged(){selectionVersion++;current.value=1;selectedSessions.value=[];selectedRowsCache.value={};selectAllError.value='';void refresh()}
+function changeCampus(value:unknown){setCampus(value)}
+watch(campusFilter,()=>filterChanged())
 async function selectAllFiltered(){
   if(!campusFilter.value||selectingAll.value)return
   const version=++selectionVersion
@@ -201,8 +202,8 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
         placeholder="搜索场次名称、地点"
         clearable
         @change="filterChanged"
-      /><t-select v-model="campusFilter" placeholder="全部校区" @change="filterChanged"
-        ><t-option value="" label="全部校区"/><t-option v-for="campus in CAMPUSES" :key="campus" :value="campus" :label="campus" /></t-select
+      /><t-select :value="campusFilter" placeholder="全部校区" @change="changeCampus"
+        ><t-option v-for="option in campusOptions" :key="option.value" :value="option.value" :label="option.label" /></t-select
       ><t-date-picker
         v-model="date"
         placeholder="选择测试日期"

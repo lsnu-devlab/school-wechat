@@ -38,7 +38,7 @@ async function fixture(t){
   const round=ok(await api(school.token,'admin','createRound',[{name:'校区测试轮次',academicYear:'2026—2027'}]))
   const base=()=>({roundId:round.id,title:'校区场次',date:futureDay(),startTime:'09:00',endTime:'10:00',location:'北校区操场',capacity:5,state:'open',bookingDeadline:futureDay()+'T08:00'})
   const haitang=ok(await api(school.token,'admin','saveSession',[{...base(),title:'海棠场次',location:'北校区操场',campus:'海棠校区'}]))
-  const suqi=ok(await api(school.token,'admin','saveSession',[{...base(),title:'苏稽场次',location:'田径场',campus:'苏稽校区'}]))
+  const suqi=ok(await api(school.token,'admin','saveSession',[{...base(),title:'苏稽场次',location:'文体中心一楼 / 田径场',campus:'苏稽校区'}]))
   const provision=async(username,extra)=>ok(await api(system.token,'auth','provisionAccount',[{username,password,...extra}]))
   return {db,api,school,system,students,byNo,round,base,haitang,suqi,provision,account}
 }
@@ -131,4 +131,40 @@ test('学校端场次分页支持按校区筛选，非法校区拒绝',async t=>
   assert.equal(ok(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20,campus:'苏稽校区'}])).total,0,'未设校区的旧场次不计入指定校区筛选')
   assert.equal(ok(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20}])).total,2)
   denied(await f.api(f.school.token,'admin','getSessionPage',[{page:1,pageSize:20,campus:'东校区'}]),'INVALID_ARGUMENT')
+})
+
+test('学校端概览和统计支持统一校区筛选，非法校区拒绝',async t=>{
+  const f=await fixture(t)
+  await f.provision('student-overview-ht',{studentId:f.byNo('20260001').id})
+  await f.provision('student-overview-sq',{studentId:f.byNo('20260002').id})
+  const ht=ok(await f.api(undefined,'auth','login',['student-overview-ht',password])).accessToken
+  const sq=ok(await f.api(undefined,'auth','login',['student-overview-sq',password])).accessToken
+  ok(await f.api(ht,'appointment','createBooking',[{slotId:f.haitang.id,requestId:randomUUID()}]))
+  ok(await f.api(sq,'appointment','createBooking',[{slotId:f.suqi.id,requestId:randomUUID()}]))
+  // 将两个场次放到今天（上海时间）并标记签到，验证概览按校区统计今日占用与签到。
+  await f.db.query("UPDATE fitness.sessions SET start_at=date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'+interval '1 minute',end_at=date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'+interval '1 hour',booking_deadline=date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'+interval '1 minute',cancel_until=date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai'+interval '1 minute' WHERE id=ANY($1::uuid[])",[[f.haitang.id,f.suqi.id]])
+  await f.db.query("UPDATE fitness.bookings SET status='checked_in',checked_in_at=clock_timestamp(),checked_in_by=$1 WHERE session_id=ANY($2::uuid[])",[f.school.id,[f.haitang.id,f.suqi.id]])
+  const htOverview=ok(await f.api(f.school.token,'admin','getOverview',[{campus:'海棠校区'}]))
+  assert.equal(htOverview.booked,1);assert.equal(htOverview.signed,1)
+  assert.deepEqual(htOverview.sessions.map(s=>s.id),[f.haitang.id])
+  assert.deepEqual(htOverview.colleges,[{name:'人工智能与机器人学院',count:1}])
+  const sqOverview=ok(await f.api(f.school.token,'admin','getOverview',[{campus:'苏稽校区'}]))
+  assert.equal(sqOverview.booked,1);assert.equal(sqOverview.signed,1)
+  assert.deepEqual(sqOverview.sessions.map(s=>s.id),[f.suqi.id])
+  assert.deepEqual(sqOverview.colleges,[{name:'生命科学学院',count:1}])
+  const allOverview=ok(await f.api(f.school.token,'admin','getOverview',[{}]))
+  assert.equal(allOverview.booked,2);assert.equal(allOverview.signed,2);assert.equal(allOverview.sessions.length,2)
+  denied(await f.api(f.school.token,'admin','getOverview',[{campus:'东校区'}]),'INVALID_ARGUMENT')
+  // 体测统计用已发布成绩验证同一校区口径。
+  const batch=randomUUID()
+  await f.db.query("INSERT INTO fitness.result_batches(id,name,academic_year_start,test_date,published,published_at,published_by,created_by) VALUES($1,'校区统计',2026,current_date,true,clock_timestamp(),$2,$2)",[batch,f.school.id])
+  for(const [index,no] of ['20260001','20260002'].entries()){
+    const s=f.byNo(no)
+    await f.db.query("INSERT INTO fitness.fitness_reports(id,batch_id,student_id,student_no_snapshot,name_snapshot,sex_snapshot,college_year_snapshot,scoring_version,standard_score,bonus_score,total_score,grade) VALUES($1,$2,$3,$4,$5,$6,$7,'campus-filter-v1',$8,0,$8,'及格')",[randomUUID(),batch,s.id,s.studentNo,s.name,s.sex,s.collegeYear,index?80:70])
+  }
+  const statQuery={page:1,pageSize:20,includeCharts:false}
+  assert.equal(ok(await f.api(f.school.token,'admin','getStatistics',[{...statQuery,campus:'海棠校区'}])).summary.count,1)
+  assert.equal(ok(await f.api(f.school.token,'admin','getStatistics',[{...statQuery,campus:'苏稽校区'}])).summary.count,1)
+  assert.equal(ok(await f.api(f.school.token,'admin','getStatistics',[statQuery])).summary.count,2)
+  denied(await f.api(f.school.token,'admin','getStatistics',[{...statQuery,campus:'东校区'}]),'INVALID_ARGUMENT')
 })

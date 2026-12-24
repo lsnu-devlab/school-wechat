@@ -1,9 +1,14 @@
-// 校区口径来自学院确认：海棠校区体测场地为北校区操场，苏稽校区为田径场。
+// 校区场地口径来自学院确认：海棠校区室内外项目都在北校区操场，不区分场地；
+// 苏稽校区室内项目在文体中心一楼、室外项目在田径场。项目预约按「校区 + 项目类别」取场地，不再一校区一个地点。
 export const CAMPUSES = ['海棠校区', '苏稽校区'] as const
 export type Campus = typeof CAMPUSES[number]
-export const CAMPUS_LOCATIONS: Record<Campus, string> = {
-  '海棠校区': '北校区操场',
-  '苏稽校区': '田径场',
+export type VenueCategory = 'indoor' | 'outdoor'
+export const CAMPUS_VENUES: Record<Campus, Record<VenueCategory | 'all', string>> = {
+  '海棠校区': { indoor: '北校区操场', outdoor: '北校区操场', all: '北校区操场' },
+  '苏稽校区': { indoor: '文体中心一楼', outdoor: '田径场', all: '文体中心一楼 / 田径场' },
+}
+export function campusVenue(campus: Campus, category?: VenueCategory): string {
+  return CAMPUS_VENUES[campus][category || 'all']
 }
 // 学院与校区为一对一映射；学院管理员的数据范围取本学院的校区。
 export const COLLEGE_CAMPUSES: Record<string, Campus> = {

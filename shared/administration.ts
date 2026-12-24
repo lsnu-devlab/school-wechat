@@ -53,7 +53,7 @@ export interface ManagementReadService {
   getSessionPage(query:PageQuery & {state?:string;date?:string;campus?:string}):Promise<PageResult<AdminSession>>
   getResultBatchPage(query:PageQuery & {published?:boolean}):Promise<PageResult<ResultBatch & {recordCount:number}>>
   getResultBatch(id:string):Promise<ResultBatch>
-  getOverview():Promise<{
+  getOverview(query?:{campus?:string}):Promise<{
     day:string;booked:number;signed:number;pending:number;pendingBatches:number
     sessions:AdminSession[];colleges:{name:string;count:number}[]
   }>
