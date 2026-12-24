@@ -3,11 +3,12 @@ import { hash } from './crypto'
 import { lockSessions, type SqlClient } from './sql'
 import { bad, object, text, uuid } from './validation'
 import { isCampus } from '../../shared/campus'
+import { emergencyCancellationSessionLimit } from '../../shared/booking'
 
 export async function emergencyCancellation(c:SqlClient, actorId:string, input:unknown, confirm:boolean) {
   const q=object(input)
   const reason=text(q.reason,200)
-  if(!Array.isArray(q.sessionIds)||!q.sessionIds.length||q.sessionIds.length>1000)bad('请选择 1 至 1000 个场次')
+  if(!Array.isArray(q.sessionIds)||!q.sessionIds.length||q.sessionIds.length>emergencyCancellationSessionLimit)bad(`请选择 1 至 ${emergencyCancellationSessionLimit} 个场次`)
   const ids=[...new Set(q.sessionIds.map(value=>uuid(value).toLowerCase()))].sort()
   // 传入 campus 表示按校区范围操作：仍以明确的场次 ID 为准，只有全部场次都属于所选校区才允许继续。
   let campus:string|null=null

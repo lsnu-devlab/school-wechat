@@ -777,3 +777,21 @@ test('停办选中场次需要原因和二次确认，完成后刷新人数',asy
   await expect(page.getByRole('status').filter({hasText:'取消 40 条预约'})).toBeVisible()
   await expect(row).toContainText('0 / 80')
 })
+
+test('按校区全选超过停办上限时停止翻页并提示缩小范围',async({page})=>{
+  const requestedPages:number[]=[]
+  await page.route('**/admin',async route=>{
+    const request=route.request().postDataJSON()
+    const query=request.args?.[0]
+    if(request.action!=='getSessionPage'||query?.pageSize!==100)return route.continue()
+    requestedPages.push(query.page)
+    await route.fulfill({json:{success:true,data:{items:[],total:1001}}})
+  })
+  await page.goto('/#sessions')
+  await page.getByPlaceholder('全部校区').click()
+  await page.getByText('海棠校区',{exact:true}).last().click()
+  await page.getByRole('button',{name:'全选当前筛选结果'}).click()
+  await expect(page.getByText(/当前筛选有 1001 个，请缩小筛选范围/)).toBeVisible()
+  expect(requestedPages).toEqual([1])
+  await expect(page.getByRole('button',{name:'停办选中场次'})).toBeDisabled()
+})

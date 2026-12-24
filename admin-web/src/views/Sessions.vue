@@ -21,6 +21,7 @@ import { toDateKey } from '../../../miniprogram/utils/booking-view'
 import { CAMPUSES, CAMPUS_LOCATIONS } from '../../../shared/campus'
 import { useResource, useMutation } from '../composables/resource'
 import ResourceError from '../components/ResourceError.vue'
+import { emergencyCancellationSessionLimit } from '../../../shared/booking'
 
 defineEmits<{ navigate: [value: string] }>()
 const current=ref(1)
@@ -78,15 +79,24 @@ function filterChanged(){selectionVersion++;current.value=1;selectedSessions.val
 async function selectAllFiltered(){
   if(!campusFilter.value||selectingAll.value)return
   const version=++selectionVersion
+  const pageSize=100
+  const query={pageSize,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),campus:campusFilter.value}
   selectingAll.value=true;selectAllError.value=''
   try{
-    const rows:AdminSession[]=[]
-    for(let page=1;page<=1000;page++){
-      const result=await managementService.getSessionPage({page,pageSize:100,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),campus:campusFilter.value})
-      rows.push(...result.items)
-      if(rows.length>=result.total||!result.items.length)break
-    }
+    const first=await managementService.getSessionPage({...query,page:1})
     if(version!==selectionVersion)return
+    if(first.total>emergencyCancellationSessionLimit){
+      selectAllError.value=`单次最多停办 ${emergencyCancellationSessionLimit} 个场次。当前筛选有 ${first.total} 个，请缩小筛选范围。`
+      return
+    }
+    const rows=[...first.items]
+    for(let page=2;page<=Math.ceil(first.total/pageSize);page++){
+      const result=await managementService.getSessionPage({...query,page})
+      if(version!==selectionVersion)return
+      if(result.total!==first.total)throw new Error('筛选结果已变化，请重新全选')
+      rows.push(...result.items)
+    }
+    if(rows.length!==first.total||new Set(rows.map(row=>row.id)).size!==first.total)throw new Error('筛选结果已变化，请重新全选')
     for(const row of rows)selectedRowsCache.value[row.id]=row
     selectedSessions.value=rows.map(row=>row.id)
   }catch(e){if(version===selectionVersion)selectAllError.value=e instanceof Error?e.message:'加载筛选结果失败'}

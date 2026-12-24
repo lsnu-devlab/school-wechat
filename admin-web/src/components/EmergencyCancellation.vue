@@ -3,14 +3,17 @@ import { computed, onDeactivated, ref } from 'vue'
 import { CloudServiceError } from '../services/cloud-client'
 import { emergencyCancellationService, type EmergencyPreview as Preview, type AdminSession } from '../services/admin'
 import { useMutation } from '../composables/resource'
+import { emergencyCancellationSessionLimit } from '../../../shared/booking'
 
 const props=defineProps<{sessions:AdminSession[];campus?:string}>()
 const emit=defineEmits<{done:[]}>()
 const visible=ref(false), reason=ref(''), preview=ref<Preview|null>(null)
 const chosen=ref<AdminSession[]>([]), requestId=ref(''), result=ref('')
 const {busy,actionError,run}=useMutation()
+const overLimit=computed(()=>props.sessions.length>emergencyCancellationSessionLimit)
 const confirmButton=computed(()=>({content:preview.value?'确认停办':'预览影响',theme:preview.value?'danger' as const:'primary' as const,disabled:busy.value||!reason.value.trim()||!chosen.value.length}))
 function open(){
+  if(overLimit.value)return
   chosen.value=[...props.sessions]
   preview.value=null
   reason.value=''
@@ -50,7 +53,8 @@ async function submit(){
 }
 </script>
 <template>
-  <t-button theme="danger" variant="outline" :disabled="!sessions.length" @click="open">停办选中场次</t-button>
+  <t-button theme="danger" variant="outline" :disabled="!sessions.length||overLimit" @click="open">停办选中场次</t-button>
+  <span v-if="overLimit" role="alert">单次最多停办 {{emergencyCancellationSessionLimit}} 个场次，请减少所选场次。</span>
   <span v-if="result" role="status">{{result}}</span>
   <t-dialog :visible="visible" :header="campus ? `按${campus}范围停办场次` : '停办场次并取消预约'" :confirm-btn="confirmButton" :confirm-loading="busy"
     :close-on-overlay-click="false" @close="!busy && (visible=false)" @confirm="submit">
