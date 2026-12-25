@@ -15,3 +15,8 @@ page { --td-picker-bg-color: #f3f5f6; --td-picker-item-font-size: 32rpx; --td-pi
 
 .entries { margin: 24rpx; display: flex; gap: 16rpx; }
 .entry { flex: 1; min-width: 0; background: #e7f2ed; border-radius: 16rpx; padding: 12rpx 0; }
+
+/* 文字排版：成绩记录切换、更新时间与补测说明完整展示。 */
+.detail-link, .record-switch { line-height: 1.4; min-width: 0; }
+.updated-at, .retest-card-reason, .retest-card-attempts { line-height: 1.55; overflow-wrap: break-word; word-break: break-word; }
+.retest-card-main { flex: 1; }

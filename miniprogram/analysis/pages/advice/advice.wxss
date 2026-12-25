@@ -18,3 +18,8 @@
 t-cell { --td-cell-title-font:400 28rpx/1.5 sans-serif; --td-cell-description-font:400 24rpx/1.5 sans-serif; --td-cell-vertical-padding:20rpx; }
 t-collapse { --td-collapse-content-padding:0; --td-collapse-horizontal-padding:24rpx; --td-collapse-header-height:88rpx; --td-collapse-title-font:500 28rpx/1.5 sans-serif; --td-collapse-extra-font:400 24rpx/1.5 sans-serif; }
 t-tabs { --td-tab-item-active-color:#168676; --td-tab-track-color:#168676; }
+
+/* 文字排版：建议标题、摘要、训练说明与提示完整换行。 */
+.heading, .summary, .section-title, .training-detail, .week-note, .tip, .notice { overflow-wrap: break-word; word-break: break-word; }
+.summary, .training-detail { line-height: 1.7; }
+.meta, .generated { line-height: 1.5; }

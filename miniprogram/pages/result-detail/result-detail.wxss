@@ -8,3 +8,7 @@
 
 .detail-page { padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); } .detail-record { background: #fff; padding: 24rpx 28rpx; font-size: 28rpx; font-weight: 600; } .detail-record view { color: #76868a; font-size: 23rpx; font-weight: 400; margin-top: 8rpx; }
 
+
+/* 文字排版：成绩详情记录头与补测说明完整展示。 */
+.detail-record, .detail-record view, .retest-card-reason, .retest-card-attempts { line-height: 1.55; overflow-wrap: break-word; word-break: break-word; }
+.retest-card-main { flex: 1; }

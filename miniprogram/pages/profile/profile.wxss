@@ -4,3 +4,8 @@
 .profile-user { display: flex; align-items: center; gap: 24rpx; margin-top: 32rpx; } .profile-name { flex: 1; } .profile-name view { font-size: 40rpx; font-weight: 600; margin-bottom: 12rpx; } .profile-name text { font-size: 26rpx; color: #c0dcd3; } .profile-school { margin-top: 28rpx; font-size: 24rpx; color: #d2e6df; }
 .profile-content { padding: 0 24rpx; margin-top: -36rpx; position: relative; } .quick-grid { padding: 32rpx 0; background: #fff; border-radius: 16rpx; display: flex; margin-bottom: 24rpx; } .quick-grid > view { flex: 1; display: flex; align-items: center; gap: 16rpx; flex-direction: column; font-size: 26rpx; } .profile-bottom { text-align: center; font-size: 24rpx; color: #879590; margin-top: 52rpx; }
 
+
+/* 文字排版：姓名、学校、快捷入口和底部说明完整展示。 */
+.profile-name { min-width: 0; }
+.profile-name view, .profile-school, .quick-grid > view, .profile-bottom { overflow-wrap: break-word; word-break: break-word; line-height: 1.5; }
+.quick-grid > view { text-align: center; padding: 0 8rpx; }
