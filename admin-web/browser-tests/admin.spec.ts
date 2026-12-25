@@ -322,14 +322,17 @@ test('预约查询按项目筛选回第一页，列表与导出共用条件且�
   await expect(page.getByText('共 150 条预约记录', { exact: true })).toBeVisible()
   const projectSelect = page.locator('.toolbar .t-select__wrap').first()
   await projectSelect.click()
+  // #74 合并后预约项目目录为 10 项（含身高、体重），整场固定排在最后；此处沿用 #80 的预约查询 UI。
   expect(await page.locator('.t-select-option').allTextContents()).toEqual([
     '全部项目',
+    '身高',
+    '体重',
     '肺活量',
-    '50米跑',
-    '坐位体前屈',
     '立定跳远',
-    '引体向上',
+    '坐位体前屈',
     '仰卧起坐',
+    '引体向上',
+    '50米跑',
     '800米跑',
     '1000米跑',
     '整场',
@@ -346,9 +349,10 @@ test('预约查询按项目筛选回第一页，列表与导出共用条件且�
   await projectSelect.click()
   await page.locator('.t-select-option').filter({ hasText: /^肺活量$/ }).click()
   await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1, itemCode: 'vital' })
-  await expect(page.getByText('共 12 条预约记录', { exact: true })).toBeVisible()
+  // 10 项预约目录下样例按 i % 10 轮转：全量 150 条中肺活量（非整场）为 10 条。
+  await expect(page.getByText('共 10 条预约记录', { exact: true })).toBeVisible()
   const projectRows = page.locator('.table-wrap tbody tr')
-  await expect(projectRows).toHaveCount(12)
+  await expect(projectRows).toHaveCount(10)
   expect((await projectRows.allTextContents()).every((text) => text.includes('肺活量'))).toBe(true)
   const projectDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出当前名单' }).click()
@@ -356,7 +360,7 @@ test('预约查询按项目筛选回第一页，列表与导出共用条件且�
   expect(projectCsv[0]).toEqual([
     '学号', '姓名', '学院', '班级', '测试日期', '时段', '地点', '项目', '预约码', '状态',
   ])
-  expect(projectCsv).toHaveLength(13)
+  expect(projectCsv).toHaveLength(11)
   expect(projectCsv.slice(1).every((row) => row[7] === '肺活量')).toBe(true)
   expect(requests.some((request) => request.args[0].pageSize === 100 && request.args[0].page === 1 && request.args[0].itemCode === 'vital')).toBe(true)
   await projectSelect.click()
@@ -419,18 +423,19 @@ test('学院预约查询和导出只包含本院记录并保持项目筛选', as
   expect(allRows.slice(1).every((row) => row[2] === '人工智能与机器人学院' && row[7] && !row[7].includes('undefined'))).toBe(true)
   const projectSelect = page.locator('.toolbar .t-select__wrap').first()
   await projectSelect.click()
-  await page.locator('.t-select-option').filter({ hasText: /^50米跑$/ }).click()
-  await expect(page.getByText('共 1 条预约记录', { exact: true })).toBeVisible()
-  const studentRow = page.getByRole('row').filter({ hasText: '李同学' })
+  // 10 项预约目录下：学院范围内「肺活量」共 6 条（含王同学 2026001003）。
+  await page.locator('.t-select-option').filter({ hasText: /^肺活量$/ }).click()
+  await expect(page.getByText('共 6 条预约记录', { exact: true })).toBeVisible()
+  const studentRow = page.getByRole('row').filter({ hasText: '2026001003' })
+  await expect(studentRow).toContainText('王同学')
   await expect(studentRow).toContainText('人工智能与机器人学院')
-  await expect(studentRow).toContainText('50米跑')
+  await expect(studentRow).toContainText('肺活量')
   const projectDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: '导出当前名单' }).click()
   const projectRows = parseCsv(await readFile((await (await projectDownload).path())!, 'utf8'))
-  expect(projectRows).toHaveLength(2)
-  expect(projectRows[1]?.[0]).toBe('2026001002')
-  expect(projectRows[1]?.[2]).toBe('人工智能与机器人学院')
-  expect(projectRows[1]?.[7]).toBe('50米跑')
+  expect(projectRows).toHaveLength(7)
+  expect(projectRows.slice(1).every((row) => row[2] === '人工智能与机器人学院' && row[7] === '肺活量')).toBe(true)
+  expect(projectRows.slice(1).map((row) => row[0])).toContain('2026001003')
   await page.getByRole('button', { name: '退出登录', exact: true }).click()
   await login('college-no-bookings')
   await expect(page.getByRole('heading', { name: '本院工作概览', exact: true })).toBeVisible()
@@ -935,4 +940,27 @@ test('按校区全选超过停办上限时停止翻页并提示缩小范围',asy
   await expect(page.getByText(/当前筛选有 1001 个，请缩小筛选范围/)).toBeVisible()
   expect(requestedPages).toEqual([1])
   await expect(page.getByRole('button',{name:'停办选中场次'})).toBeDisabled()
+})
+test('场次按项目配置名额：苏稽分室内外两组、总容量自动求和、保存后重开一致', async ({ page }) => {
+  await page.goto('/#sessions')
+  await page.getByRole('button', { name: '新建场次', exact: true }).click()
+  const drawer = page.locator('.t-drawer').filter({ has: page.getByPlaceholder('如：秋季体测 · 第二批') })
+  await drawer.getByPlaceholder('如：秋季体测 · 第二批').fill('项目名额场次')
+  await drawer.locator('.t-form__item').filter({ hasText: '所属校区' }).getByPlaceholder('请选择校区').click()
+  await page.locator('.t-select-option').getByText('苏稽校区', { exact: true }).click()
+  await drawer.locator('.t-form__item').filter({ hasText: '按项目预约' }).locator('.t-switch').click()
+  await expect(drawer.getByText('室内项目 · 文体中心一楼')).toBeVisible()
+  await expect(drawer.getByText('室外项目 · 田径场')).toBeVisible()
+  await drawer.locator('.project-item').filter({ hasText: '肺活量' }).locator('input').fill('2')
+  await drawer.locator('.project-item').filter({ hasText: '50米跑' }).locator('input').fill('3')
+  await expect(drawer.locator('.capacity-total')).toContainText('5')
+  await drawer.getByRole('button', { name: '保存场次', exact: true }).click()
+  await expect(drawer).not.toHaveClass(/t-drawer--open/)
+  const row = page.locator('tr').filter({ hasText: '项目名额场次' })
+  await expect(row).toContainText('2 个项目')
+  await expect(row).toContainText('0 / 5')
+  await row.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(drawer).toHaveClass(/t-drawer--open/)
+  await expect(drawer.locator('.project-item').filter({ hasText: '肺活量' }).locator('input')).toHaveValue('2')
+  await expect(drawer.locator('.project-item').filter({ hasText: '50米跑' }).locator('input')).toHaveValue('3')
 })

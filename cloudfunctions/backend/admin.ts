@@ -19,7 +19,7 @@ import {createColleges} from './colleges'
 import {statistics} from './statistics'
 import {testModelConnection} from './model-connection'
 import {getAiSettings,saveAiSettings} from './advice-settings'
-import {isBookingProjectCode,wholeSessionProject} from '../../shared/booking-projects'
+import {isBookingProjectCode,wholeSessionProject,bookingProjectName} from '../../shared/booking-projects'
 export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
   const colleges=createColleges(pool)
   const studentClasses=createStudentClasses(pool)
@@ -178,20 +178,47 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           if(bookingOpenAt!==null&&bookingOpenAt>=deadline)bad('预约开放时间须早于预约截止时间')
           if(cancelUntil>start)bad('取消截止时间不能晚于开始时间')
           if(deadline>start)bad('预约截止时间不能晚于开始时间')
-          const capacity=integer(input.capacity,1,1000),state=String(input.state)
+          // 项目名额：配置了项目的场次按项目独立名额预约，总容量由各项目名额之和自动得出。
+          const rawItems=input.items===undefined?[]:input.items
+          if(!Array.isArray(rawItems)||rawItems.length>10)bad('项目名额配置无效')
+          const itemList:{itemCode:string;capacity:number}[]=[]
+          for(const raw of rawItems){
+            const row=object(raw),itemCode=text(row.itemCode,30),itemCap=integer(row.capacity,1,1000)
+            if(!isBookingProjectCode(itemCode))bad('未知的预约项目')
+            if(itemList.some(x=>x.itemCode===itemCode))bad('预约项目重复')
+            itemList.push({itemCode,capacity:itemCap})
+          }
+          const projectMode=itemList.length>0
+          const itemCapacity=itemList.reduce((sum,row)=>sum+row.capacity,0)
+          if(projectMode&&itemCapacity>1000)bad('各项目名额合计不能超过 1000')
+          const capacity=projectMode?itemCapacity:integer(input.capacity,1,1000)
+          const state=String(input.state)
           if(!['open','paused','closed'].includes(state))bad('场次状态无效')
           const id=args[1]?uuid(args[1]):randomUUID()
           let roundId:string
+          let wasProject=false
           if(args[1]){
             const original=(await c.query('SELECT * FROM fitness.sessions WHERE id=$1 FOR UPDATE',[id])).rows[0]
             if(!original)throw new BusinessError('NOT_FOUND','场次不存在')
             if(Number(original.version)!==integer(args[2]))throw new BusinessError('VERSION_CONFLICT','场次已更新')
             const count=(await c.query("SELECT count(*) AS total,count(*) FILTER(WHERE effective_status<>'cancelled') AS occupied FROM fitness.booking_lifecycle WHERE session_id=$1",[id])).rows[0]
+            const savedItems=(await c.query('SELECT item_code,capacity FROM fitness.session_items WHERE session_id=$1',[id])).rows
+            const savedUsage=(await c.query('SELECT item_code,occupied_count FROM fitness.session_item_attendance WHERE session_id=$1',[id])).rows
+            wasProject=savedItems.length>0
             if(Number(count.total)&&(Date.parse(String(original.start_at))!==start||Date.parse(String(original.end_at))!==end||original.location!==location))throw new BusinessError('CONFLICT','已有预约，不能修改日期、时段或地点')
             const savedColleges=(await c.query('SELECT college_id FROM fitness.session_colleges WHERE session_id=$1 ORDER BY college_id',[id])).rows.map(r=>r.college_id)
             if(Number(count.occupied)&&(JSON.stringify(savedColleges)!==JSON.stringify(collegeIds)||JSON.stringify([...(original.college_years as number[])].sort())!==JSON.stringify(collegeYears)))throw new BusinessError('CONFLICT','已有学生预约，不能修改学院或年级范围，请新建场次')
             if(Number(count.occupied)&&String(original.campus||'')!==campus)throw new BusinessError('CONFLICT','已有学生预约，不能修改校区，请新建场次')
-            if(capacity<Number(count.occupied))throw new BusinessError('CONFLICT','容量不能低于占用人数')
+            if(!wasProject&&projectMode&&Number(count.total)>0)throw new BusinessError('CONFLICT','已有整场预约的场次不能改为按项目预约，请新建场次')
+            if(wasProject&&!projectMode&&Number(count.occupied)>0)throw new BusinessError('CONFLICT','已有项目预约的场次不能改回整场预约，请新建场次')
+            if(wasProject){
+              for(const usage of savedUsage){
+                if(Number(usage.occupied_count)<=0)continue
+                const name=bookingProjectName(String(usage.item_code)),next=itemList.find(row=>row.itemCode===usage.item_code)
+                if(!next)throw new BusinessError('CONFLICT','项目「'+name+'」已有占用，不能取消该项目')
+                if(next.capacity<Number(usage.occupied_count))throw new BusinessError('CONFLICT','项目「'+name+'」名额不能低于已占用人数')
+              }
+            }else if(capacity<Number(count.occupied))throw new BusinessError('CONFLICT','容量不能低于占用人数')
             roundId=String(original.round_id)
             if(input.roundId&&input.roundId!==roundId)bad('不能更换场次轮次')
             await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,campus=$10,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
@@ -209,6 +236,9 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           await c.query('UPDATE fitness.sessions SET college_years=$2,booking_open_at=$3 WHERE id=$1',[id,collegeYears,bookingOpenAt===null?null:new Date(bookingOpenAt)])
           await c.query('DELETE FROM fitness.session_colleges WHERE session_id=$1',[id])
           for(const collegeId of collegeIds)await c.query('INSERT INTO fitness.session_colleges(session_id,college_id) VALUES($1,$2)',[id,collegeId])
+          // 保存项目名额：新增/更新配置；去掉不再开放的项目（有占用的项目已在上方拦截）。
+          for(const row of itemList)await c.query('INSERT INTO fitness.session_items(session_id,item_code,capacity) VALUES($1,$2,$3) ON CONFLICT(session_id,item_code) DO UPDATE SET capacity=EXCLUDED.capacity,updated_at=clock_timestamp()',[id,row.itemCode,row.capacity])
+          if(wasProject)await c.query('DELETE FROM fitness.session_items WHERE session_id=$1 AND NOT (item_code=ANY($2::text[]))',[id,itemList.map(row=>row.itemCode)])
           await notifySessionOpen(c,id,actor.accountId)
           return (await sessions(c,id))[0]
         })

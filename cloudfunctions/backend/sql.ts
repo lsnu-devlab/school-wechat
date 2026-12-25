@@ -2,6 +2,7 @@ import {emitSystemNotice,studentReceivers} from './system-events'
 import { BusinessError } from '../core/errors'
 import type { BookingStore, BookingTransaction, IdempotentResult } from '../core/ports'
 import type { BookingRecord } from '../../shared/booking'
+import { bookingProjectVenue } from '../../shared/booking-projects'
 import { hash } from './crypto'
 import {sessionEligibility} from './colleges'
 export type Row = Record<string, unknown>
@@ -25,7 +26,7 @@ export function bookingRecord(row: Row): BookingRecord {
 function sqlError(error: unknown): never {
   const row = error as { code?: string; constraint?: string }
   if (row.code === '23505') {
-    if (row.constraint === 'bookings_active_student_round_uq') throw new BusinessError('DUPLICATE_BOOKING', '本轮已有有效预约')
+    if (row.constraint === 'bookings_active_student_session_uq') throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约')
     if (row.constraint === 'students_student_no_key') throw new BusinessError('CONFLICT', '学号重复或已在学生名单中')
     throw new BusinessError('CONFLICT', '记录已存在或身份已关联，请刷新核实')
   }
@@ -84,6 +85,17 @@ export async function expireBookings(client: SqlClient, bookingId?: string) {
   `, bookingId ? [bookingId] : [])
   return result.rowCount || 0
 }
+/** 学校消息里的项目摘要：项目名（各自场地）。旧整场预约为空字符串。 */
+export async function bookingItemSummary(client: SqlClient, bookingId: string): Promise<string> {
+  const rows = (await client.query(`
+    SELECT bp.name, bp.category, s.campus, s.location
+    FROM fitness.booking_items bi
+    JOIN fitness.booking_projects bp ON bp.code = bi.item_code
+    JOIN fitness.bookings b ON b.id = bi.booking_id
+    JOIN fitness.sessions s ON s.id = b.session_id
+    WHERE bi.booking_id = $1 ORDER BY bp.sort_order`, [bookingId])).rows
+  return rows.map(r => `${r.name}（${bookingProjectVenue(r.campus ? String(r.campus) : '', r.category as 'indoor' | 'outdoor', String(r.location || ''))}）`).join('、')
+}
 export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string):string; open(value:string):string }): BookingStore {
   return { transaction: work => transaction(pool, async client => {
     const tx: BookingTransaction = {
@@ -124,9 +136,28 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
         const row = (await client.query('SELECT * FROM fitness.bookings WHERE id=$1'+(forUpdate?' FOR UPDATE':''),[id])).rows[0]
         return row ? bookingRecord(row) : null
       },
-      async findActive(studentId,roundId) {
-        const row = (await client.query("SELECT * FROM fitness.bookings WHERE student_id=$1 AND round_id=$2 AND status IN ('reserved','checked_in','entered')",[studentId,roundId])).rows[0]
-        return row ? bookingRecord(row) : null
+      async findActiveBookings(studentId, roundId) {
+        const rows = (await client.query("SELECT * FROM fitness.bookings WHERE student_id=$1 AND round_id=$2 AND status IN ('reserved','checked_in') ORDER BY created_at,id", [studentId, roundId])).rows
+        return rows.map(bookingRecord)
+      },
+      async studentSex(studentId) {
+        const row = (await client.query('SELECT sex FROM fitness.students WHERE id=$1', [studentId])).rows[0]
+        return row && (row.sex === 'male' || row.sex === 'female') ? row.sex : null
+      },
+      async getSessionItemUsage(sessionId) {
+        const rows = (await client.query('SELECT item_code,capacity,occupied_count,remaining,backfill_remaining FROM fitness.session_item_attendance WHERE session_id=$1 ORDER BY item_code', [sessionId])).rows
+        return rows.map(r => ({
+          itemCode: String(r.item_code), capacity: Number(r.capacity), occupied: Number(r.occupied_count),
+          remaining: Number(r.remaining), backfillRemaining: Number(r.backfill_remaining),
+        }))
+      },
+      async getBookingItemCodes(bookingId) {
+        const rows = (await client.query('SELECT item_code FROM fitness.booking_items WHERE booking_id=$1', [bookingId])).rows
+        return rows.map(r => String(r.item_code))
+      },
+      async insertBookingItems(bookingId, itemCodes) {
+        if (!itemCodes.length) return
+        await client.query('INSERT INTO fitness.booking_items(booking_id,item_code) SELECT $1, unnest($2::text[])', [bookingId, itemCodes])
       },
       async hasApprovedExemption(studentId,roundId) {
         return (await client.query("SELECT 1 FROM fitness.exempt_applications WHERE student_id=$1 AND round_id=$2 AND status='approved'",[studentId,roundId])).rows.length>0
@@ -158,7 +189,10 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
         await client.query('INSERT INTO fitness.booking_events(id,booking_id,actor_id,action,from_session_id,to_session_id,occurred_at) VALUES($1,$2,$3,$4,$5,$6,$7)',
           [e.id,e.bookingId,e.actorId,e.action,e.fromSessionId,e.toSessionId,new Date(e.occurredAt)])
         const b=(await client.query('SELECT student_id FROM fitness.bookings WHERE id=$1',[e.bookingId])).rows[0]
-        if(b)await emitSystemNotice(client,{actorId:e.actorId,key:'booking-event:'+e.id,kind:'booking',title:({create:'体测预约成功',reschedule:'体测预约已改约',cancel:'体测预约已取消',withdraw:'体测预约状态已更新',absent:'原预约已逾期'})[e.action],body:'您的体测预约状态已更新，请在预约记录中查看最新安排。',destination:{page:'bookings',bookingId:e.bookingId,studentId:String(b.student_id)},recipientSql:studentReceivers,values:[b.student_id]})
+        if(b){
+          const summary=await bookingItemSummary(client,e.bookingId)
+          await emitSystemNotice(client,{actorId:e.actorId,key:'booking-event:'+e.id,kind:'booking',title:({create:'体测预约成功',reschedule:'体测预约已改约',cancel:'体测预约已取消',withdraw:'体测预约状态已更新',absent:'原预约已逾期'})[e.action],body:'您的体测预约状态已更新，请在预约记录中查看最新安排。'+(summary?'预约项目：'+summary+'。':''),destination:{page:'bookings',bookingId:e.bookingId,studentId:String(b.student_id)},recipientSql:studentReceivers,values:[b.student_id]})
+        }
       },
     }
     return work(tx)

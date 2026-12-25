@@ -9,6 +9,22 @@ export interface Student {
   className: string
   campus?: string
 }
+/** 场次内本人可见的一个预约项目：苏稽按室内/室外分属两个场地，海棠统一北校区操场。 */
+export interface SlotItem {
+  code: string
+  name: string
+  category: 'indoor' | 'outdoor'
+  venue: string
+  capacity: number
+  remaining: number
+}
+/** 已预约项目及其场地；旧整场预约没有此字段。 */
+export interface BookingItem {
+  code: string
+  name: string
+  category?: 'indoor' | 'outdoor'
+  venue: string
+}
 export interface TestSlot {
   id: string
   startAt: string
@@ -26,6 +42,8 @@ export interface TestSlot {
   bookingDeadline: string
   checkInDeadline: string
   backfill?: boolean
+  /** 项目场次返回本人（按性别）可预约的项目；旧整场场次没有此字段。 */
+  items?: SlotItem[]
 }
 export interface Booking {
   id: string
@@ -44,6 +62,8 @@ export interface Booking {
   startAt?: string
   checkInDeadline?: string
   actions: { cancel: boolean; reschedule: boolean; abandon: boolean }
+  /** 本次预约选中的项目及各自场地；旧整场预约没有此字段。 */
+  items?: BookingItem[]
 }
 export interface TestItem {
   scoreSource?: 'school_review'
@@ -122,7 +142,7 @@ export interface FitnessReport {
 }
 export interface ResultQuery { academicYear?: string }
 export interface MutationContext { requestId: string }
-export interface BookingInput extends MutationContext { slotId: string }
+export interface BookingInput extends MutationContext { slotId: string; itemCodes?: string[] }
 export interface BookingChange extends BookingInput { bookingId: string }
 export interface BindingInput { studentNo: string; name: string }
 export interface IdentityService {

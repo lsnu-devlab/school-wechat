@@ -1,6 +1,20 @@
 import type { BookingStatus, FitnessReport, Student } from '../models/fitness'
 
 export type SessionState = 'open' | 'paused' | 'closed'
+/** 场次项目名额配置：选了哪些项目、每项名额多少。 */
+export interface SessionItemInput {
+  itemCode: string
+  capacity: number
+}
+export interface AdminSessionItem {
+  code: string
+  name: string
+  category: 'indoor' | 'outdoor'
+  venue: string
+  capacity: number
+  occupied: number
+  remaining: number
+}
 export interface SessionInput {
   collegeIds?: string[]
   collegeYears?: number[]
@@ -17,19 +31,27 @@ export interface SessionInput {
   cancelUntil?: string
   bookingDeadline: string
   checkInDeadline: string
+  /** 配置后的场次按项目独立名额预约；不传或为空表示旧整场场次。 */
+  items?: SessionItemInput[]
 }
-export interface AdminSession extends SessionInput {
+export interface AdminSession extends Omit<SessionInput, 'items'> {
   id: string
   version: number
   booked: number
   checkedIn: number
   entered: number
   completed: number
+  items?: AdminSessionItem[]
 }
 export interface AdminStudent extends Student {
   major?: string
   sex: 'male' | 'female'
   collegeYear: 1 | 2 | 3 | 4
+}
+export interface AdminBookingItem {
+  code: string
+  name: string
+  venue: string
 }
 export interface AdminBooking {
   id: string
@@ -39,7 +61,8 @@ export interface AdminBooking {
   status: BookingStatus
   version: number
   checkedInAt?: string
-  /** 预约项目字段：旧整场预约不返回这两个字段 */
+  items?: AdminBookingItem[]
+  /** 预约项目字段（旧单项目口径兼容字段；多项目预约以 items 为准） */
   itemCode?: string
   itemName?: string
 }
@@ -47,9 +70,12 @@ export interface BookingPageQuery {
   sessionId?: string
   search?: string
   attendance?: 'all' | 'pending' | 'signed'
-  campus?: string
-  /** 项目筛选：不传或 all 为全部，whole 为旧整场，其余为项目编码 */
+  /** 项目筛选：项目编码、'whole'（旧整场）或 'all'。 */
   itemCode?: string
+  /** 仅学院账号：传别院会被拒绝。 */
+  college?: string
+  /** 学校账号按校区筛选（'苏稽校区' / '海棠校区'）；不传为全部。 */
+  campus?: string
   page: number
   pageSize: number
 }

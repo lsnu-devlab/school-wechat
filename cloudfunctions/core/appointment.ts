@@ -1,7 +1,8 @@
 import type { BookingRecord, MutationResult, SessionRecord, StudentActor } from '../../shared/booking'
 import { checkInDeadline, studentCancellationLimit } from '../../shared/booking'
+import { bookingProjectName, findBookingProject, projectAppliesTo } from '../../shared/booking-projects'
 import type { AppointmentCommand } from '../../shared/contracts'
-import type { BookingStore, BookingTransaction, Issuer } from './ports'
+import type { BookingStore, BookingTransaction, Issuer, SessionItemUsage } from './ports'
 import { BusinessError } from './errors'
 import { parseAppointmentCommand } from './validation'
 
@@ -10,9 +11,13 @@ async function session(tx: BookingTransaction, id: string): Promise<SessionRecor
   if (!row) throw new BusinessError('NOT_FOUND', '场次不存在')
   return row
 }
-async function available(tx: BookingTransaction, target: SessionRecord, now: number) {
+function windowOpen(target: SessionRecord, now: number) {
   if (target.state !== 'open') throw new BusinessError('SESSION_UNAVAILABLE', '场次暂不可预约')
   if(target.bookingOpenAt!==undefined&&now<target.bookingOpenAt)throw new BusinessError('SESSION_UNAVAILABLE','预约尚未开放')
+}
+/** 旧整场场次的名额判定（未配置项目名额的场次保持原有行为）。 */
+async function available(tx: BookingTransaction, target: SessionRecord, now: number) {
+  windowOpen(target, now)
   if (now >= target.bookingDeadline) {
     if (now >= target.endAt || await tx.backfillRemaining(target.id) <= 0)
       throw new BusinessError('BOOKING_DEADLINE_PASSED', '预约已截止或补位名额已满')
@@ -21,11 +26,35 @@ async function available(tx: BookingTransaction, target: SessionRecord, now: num
   if (await tx.countOccupied(target.id) >= target.capacity) throw new BusinessError('SESSION_FULL', '场次已约满')
   return undefined
 }
+function itemFull(codes: string[]): BusinessError {
+  const names = codes.map(bookingProjectName)
+  return new BusinessError('ITEM_FULL', `以下项目名额已满：${names.join('、')}，请预约下一场`, { itemCodes: codes, itemNames: names })
+}
+/**
+ * 项目场次的名额判定：逐项检查剩余名额。
+ * 任一选中项目已满时整单失败（ITEM_FULL 带满额项目名称列表），不产生部分预约；
+ * 常规截止后只接受截止后腾出的补位名额。
+ */
+function projectAvailable(target: SessionRecord, now: number, codes: string[], usage: SessionItemUsage[]): number | undefined {
+  windowOpen(target, now)
+  const byCode = new Map(usage.map(item => [item.itemCode, item]))
+  if (now >= target.bookingDeadline) {
+    const noSeat = codes.filter(code => (byCode.get(code)?.backfillRemaining ?? 0) <= 0)
+    if (now >= target.endAt || noSeat.length)
+      throw new BusinessError('BOOKING_DEADLINE_PASSED', '预约已截止或所选项目补位名额已满，请预约下一场')
+    return now
+  }
+  const full = codes.filter(code => (byCode.get(code)?.remaining ?? 0) <= 0)
+  if (full.length) throw itemFull(full)
+  return undefined
+}
 function own(booking: BookingRecord | null, actor: StudentActor): BookingRecord {
   // 不向其他学生暴露该预约是否存在。
   if (!booking || booking.studentId !== actor.studentId) throw new BusinessError('NOT_FOUND', '预约不存在')
   return booking
 }
+const itemNames = (codes: string[]) => codes.map(bookingProjectName).join('、')
+
 export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
   return {
     async execute(actor: StudentActor, value: AppointmentCommand): Promise<MutationResult> {
@@ -39,6 +68,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
         'bookingId' in input ? input.bookingId : null,
         'slotId' in input ? input.slotId : null,
         'expectedVersion' in input ? input.expectedVersion : null,
+        'itemCodes' in input ? input.itemCodes : null,
       ])
       return store.transaction(async tx => {
         await tx.lockRequest(actor.accountId, action, input.requestId)
@@ -54,15 +84,48 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
         let eventAction: 'create' | 'cancel' | 'reschedule' | 'withdraw'
         let now: number
         if (command.action === 'createBooking') {
-          const active=await tx.findActive(actor.studentId,(await session(tx,command.input.slotId)).roundId)
-          await tx.lockSessions([...new Set([command.input.slotId,...(active?[active.sessionId]:[])])].sort())
-          if (active?.status === 'reserved') await tx.expireBooking(active.id)
-          const target = await session(tx, command.input.slotId)
-          await tx.assertEligible(actor.studentId,target.id)
+          const targetId = command.input.slotId
+          const initial = await session(tx, targetId)
+          const preActive = await tx.findActiveBookings(actor.studentId, initial.roundId)
+          await tx.lockSessions([...new Set([targetId, ...preActive.map(b => b.sessionId)])].sort())
+          for (const b of preActive) if (b.status === 'reserved') await tx.expireBooking(b.id)
+          const target = await session(tx, targetId)
+          await tx.assertEligible(actor.studentId, target.id)
           now = await tx.now()
-          if (await tx.findActive(actor.studentId, target.roundId)) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有有效预约，请改约')
-          if(await tx.hasApprovedExemption(actor.studentId,target.roundId))throw new BusinessError('EXEMPT_STATE_CONFLICT','本轮已通过免测，无需预约')
-          const backfillAt = await available(tx, target, now)
+          if (await tx.hasApprovedExemption(actor.studentId, target.roundId)) throw new BusinessError('EXEMPT_STATE_CONFLICT', '本轮已通过免测，无需预约')
+          const active = await tx.findActiveBookings(actor.studentId, target.roundId)
+          const usage = await tx.getSessionItemUsage(target.id)
+          const projectMode = usage.length > 0
+          let backfillAt: number | undefined
+          if (!projectMode) {
+            // 旧整场场次：沿用「每轮一条有效预约」。
+            if (command.input.itemCodes !== undefined) throw new BusinessError('INVALID_ARGUMENT', '该场次不按项目预约，请重新选择')
+            if (active.length) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有有效预约，请改约')
+            backfillAt = await available(tx, target, now)
+          } else {
+            const codes = command.input.itemCodes
+            if (!codes || !codes.length) throw new BusinessError('INVALID_ARGUMENT', '请选择预约项目')
+            const bookedCodes = new Set<string>()
+            let legacyActive = false
+            for (const b of active) {
+              const owned = await tx.getBookingItemCodes(b.id)
+              if (!owned.length) legacyActive = true
+              for (const code of owned) bookedCodes.add(code)
+            }
+            if (legacyActive) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有整场预约，请先取消或改约')
+            if (active.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
+            const sex = await tx.studentSex(actor.studentId)
+            if (sex !== 'male' && sex !== 'female') throw new BusinessError('INVALID_ARGUMENT', '学生档案缺少性别信息，请联系管理员')
+            const offered = new Set(usage.map(item => item.itemCode))
+            for (const code of codes) {
+              if (!findBookingProject(code)) throw new BusinessError('INVALID_ARGUMENT', '未知的预约项目')
+              if (!projectAppliesTo(code, sex)) throw new BusinessError('INVALID_ARGUMENT', '所选项目不面向你的性别开放')
+              if (!offered.has(code)) throw new BusinessError('INVALID_ARGUMENT', '该场次未开放所选项目')
+            }
+            const conflicts = codes.filter(code => bookedCodes.has(code))
+            if (conflicts.length) throw new BusinessError('DUPLICATE_BOOKING', `本轮已预约：${itemNames(conflicts)}`)
+            backfillAt = projectAvailable(target, now, codes, usage)
+          }
           const issued = issuer.credential()
           credential = issued.value
           booking = {
@@ -73,6 +136,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
             ...(issued.encrypted ? { credentialCiphertext: issued.encrypted } : {}),
           }
           await tx.insertBooking(booking)
+          if (projectMode) await tx.insertBookingItems(booking.id, command.input.itemCodes as string[])
           eventAction = 'create'
         } else {
           const initial = own(await tx.getBooking(command.input.bookingId), actor)
@@ -102,10 +166,26 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
               eventAction = 'cancel'
             } else {
               const target = await session(tx, targetId)
-              await tx.assertEligible(actor.studentId,target.id)
+              await tx.assertEligible(actor.studentId, target.id)
               if (target.id === original.id || target.roundId !== booking.roundId) throw new BusinessError('SESSION_UNAVAILABLE', '请选择本轮其他场次')
-              if(await tx.hasApprovedExemption(actor.studentId,target.roundId))throw new BusinessError('EXEMPT_STATE_CONFLICT','本轮已通过免测，无需预约')
-              const backfillAt = await available(tx, target, now)
+              if (await tx.hasApprovedExemption(actor.studentId, target.roundId)) throw new BusinessError('EXEMPT_STATE_CONFLICT', '本轮已通过免测，无需预约')
+              const itemCodes = await tx.getBookingItemCodes(booking.id)
+              const usage = await tx.getSessionItemUsage(target.id)
+              const projectMode = usage.length > 0
+              let backfillAt: number | undefined
+              if (itemCodes.length) {
+                // 改约保持原项目集合不变，目标场次必须开放这些项目且都有名额；失败保留原预约。
+                if (!projectMode) throw new BusinessError('SESSION_UNAVAILABLE', '请选择支持项目预约的场次')
+                const offered = new Set(usage.map(item => item.itemCode))
+                const missing = itemCodes.filter(code => !offered.has(code))
+                if (missing.length) throw new BusinessError('SESSION_UNAVAILABLE', `目标场次未开放：${itemNames(missing)}，请选择其他场次`)
+                const others = (await tx.findActiveBookings(actor.studentId, target.roundId)).filter(b => b.id !== booking.id)
+                if (others.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有其他预约，请选择其他场次')
+                backfillAt = projectAvailable(target, now, itemCodes, usage)
+              } else {
+                if (projectMode) throw new BusinessError('SESSION_UNAVAILABLE', '请选择整场预约的场次')
+                backfillAt = await available(tx, target, now)
+              }
               const issued = issuer.credential()
               credential = issued.value
               booking = { ...booking, sessionId: target.id, credentialHash: issued.hash, backfillAt }
