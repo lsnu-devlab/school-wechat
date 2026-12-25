@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import RefreshButton from '../components/RefreshButton.vue'
 defineOptions({ name: 'BookingsPage' })
-import { computed, onActivated, onDeactivated, onBeforeUnmount, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { DownloadIcon } from 'tdesign-icons-vue-next'
 import { adminService } from '../services/admin'
+import { access } from '../services/auth'
 import {managementService} from '../services/management'
 import type { AdminSession, AdminBooking } from '../services/admin'
 import type { BookingPage, BookingPageQuery } from '../../../miniprogram/admin/models'
@@ -11,17 +12,32 @@ import { statusText } from '../../../miniprogram/admin/labels'
 import {
   attendanceOptions,
 } from '../../../miniprogram/admin/attendance'
+import {
+  bookingProjects,
+  wholeSessionProject,
+} from '../../../shared/booking-projects'
 import { useResource, useMutation } from '../composables/resource'
+import { campusFilter } from '../composables/campus-filter'
 import { downloadCsv } from '../utils/files'
 import ResourceError from '../components/ResourceError.vue'
 defineEmits<{ navigate: [value: string] }>()
+const collegeView = computed(() => access.value?.level === 'college')
+const schoolCampus = computed(() => access.value?.level === 'school' ? campusFilter.value : '')
 const search = ref(''),
   sessionId = ref('all'),
+  itemCode = ref<'all' | typeof wholeSessionProject | string>('all'),
   status = ref<'all' | 'pending' | 'signed'>('all'),
   current = ref(1)
+const projectOptions = [
+  { value: 'all', label: '全部项目' },
+  ...bookingProjects.map((item) => ({ value: item.id, label: item.name })),
+  { value: wholeSessionProject, label: '整场' },
+]
 const bookingQuery = (page: number, pageSize=20): BookingPageQuery => ({
   page,pageSize,search:search.value.trim(),attendance:status.value,
+  ...(itemCode.value==='all'?{}:{itemCode:itemCode.value}),
   ...(sessionId.value==='all'?{}:{sessionId:sessionId.value}),
+  ...(schoolCampus.value?{campus:schoolCampus.value}:{}),
 })
 const { data, loading, error, refresh } = useResource(
   async()=>{const result=await adminService.getBookingPage(bookingQuery(current.value));return [result.sessions||[],result] as [AdminSession[],BookingPage]},
@@ -45,16 +61,35 @@ function searchChanged(){cancelSearch();searchTimer=setTimeout(()=>{searchTimer=
 onDeactivated(cancelSearch)
 onBeforeUnmount(cancelSearch)
 const optionVisible=ref(false),optionRows=ref<AdminSession[]>([]),optionPage=ref(1),optionTotal=ref(0),optionSearch=ref(''),optionLoading=ref(false),optionError=ref(''),selectedSessionLabel=ref('全部场次')
-async function loadOptions(page=1){if(optionLoading.value)return;optionPage.value=page;optionLoading.value=true;optionError.value='';try{const r=await managementService.getSessionPage({page,pageSize:20,search:optionSearch.value});optionRows.value=r.items;optionTotal.value=r.total}catch(e){optionError.value=e instanceof Error?e.message:'加载失败'}finally{optionLoading.value=false}}
-function openOptions(){optionVisible.value=true;void loadOptions(1)}
+let optionRequest = 0
+async function loadOptions(page=1) {
+  const request = ++optionRequest
+  optionPage.value=page;optionLoading.value=true;optionError.value=''
+  try {
+    const campus=schoolCampus.value
+    const result=await managementService.getSessionPage({page,pageSize:20,search:optionSearch.value,...(campus?{campus}:{})})
+    if(request!==optionRequest)return
+    optionRows.value=result.items;optionTotal.value=result.total
+  } catch (error) {
+    if(request===optionRequest)optionError.value=error instanceof Error?error.message:'加载失败'
+  } finally {
+    if(request===optionRequest)optionLoading.value=false
+  }
+}
+function openOptions(){if(collegeView.value)return;optionVisible.value=true;void loadOptions(1)}
+watch(schoolCampus,()=>{
+  optionRequest++;optionVisible.value=false;optionLoading.value=false;optionRows.value=[];optionTotal.value=0
+  sessionId.value='all';selectedSessionLabel.value='全部场次';filterChanged()
+})
 function chooseSession(row:AdminSession|null){sessionId.value=row?.id||'all';selectedSessionLabel.value=row?row.date+' '+row.startTime+' '+row.title:'全部场次';optionVisible.value=false;filterChanged()}
-const columns = [
+const columns = computed(() => [
   { colKey: 'student', title: '学生', width: 170 },
   { colKey: 'class', title: '学院 / 班级', width: 225 },
+  { colKey: 'project', title: '项目', width: 120 },
   { colKey: 'session', title: '预约场次', width: 240 },
-  { colKey: 'credential', title: '预约码', width: 190 },
+  ...(collegeView.value ? [] : [{ colKey: 'credential', title: '预约码', width: 190 }]),
   { colKey: 'status', title: '签到状态', width: 110 },
-]
+])
 async function exportRows() {
  await run(async()=>{
   const query=bookingQuery(1,100),bookings:AdminBooking[]=[],seen=new Set<string>()
@@ -77,7 +112,8 @@ async function exportRows() {
       '测试日期',
       '时段',
       '地点',
-      '预约码',
+      '项目',
+      ...(collegeView.value ? [] : ['预约码']),
       '状态',
     ],
     ...bookings.map((item) => {
@@ -90,7 +126,8 @@ async function exportRows() {
       session?.date,
       session?.startTime + '–' + session?.endTime,
       session?.location,
-      item.credential,
+      item.itemName || item.itemCode || '整场',
+      ...(collegeView.value ? [] : [item.credential]),
       statusText[item.status],
     ]}),
   ])
@@ -102,7 +139,7 @@ onActivated(refresh)
   <div class="page-heading">
     <div>
       <h1>预约查询</h1>
-      <p class="subtitle">按场次和签到状态核对名单，扫码签到请使用手机工作台</p>
+      <p class="subtitle">按场次、项目和签到状态核对名单，扫码签到请使用手机工作台</p>
     </div>
     <t-button variant="outline" :disabled="!list.length || busy" :loading="busy" @click="exportRows"
       ><template #icon><DownloadIcon /></template>导出当前名单</t-button
@@ -115,9 +152,15 @@ onActivated(refresh)
       <t-input
         v-model="search"
         clearable
-        placeholder="搜索姓名、学号或预约码"
+        :placeholder="collegeView ? '搜索姓名或学号' : '搜索姓名、学号或预约码'"
         @change="searchChanged"
-      /><t-button variant="outline" @click="openOptions">{{selectedSessionLabel}}</t-button
+      /><t-button v-if="!collegeView" variant="outline" @click="openOptions">{{selectedSessionLabel}}</t-button
+      ><t-select v-model="itemCode" @change="filterChanged"
+        ><t-option
+          v-for="option in projectOptions"
+          :key="option.value"
+          :value="option.value"
+          :label="option.label" /></t-select
       ><t-select v-model="status" @change="filterChanged"
         ><t-option
           v-for="option in attendanceOptions"
@@ -151,6 +194,10 @@ onActivated(refresh)
         ><template #class="{ row }"
           ><div>{{ row.student.college }}</div>
           <div class="muted">{{ row.student.className }}</div></template
+        ><template #project="{ row }"
+          ><span :class="{ muted: !row.itemCode }">{{
+            row.itemName || row.itemCode || '整场'
+          }}</span></template
         ><template #session="{ row }"
           ><div>{{ row.session?.title }}</div>
           <div class="muted">

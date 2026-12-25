@@ -568,6 +568,12 @@
           },
           "checkedInAt": {
             "type": "string"
+          },
+          "itemCode": {
+            "type": "string"
+          },
+          "itemName": {
+            "type": "string"
           }
         }
       },
@@ -580,6 +586,20 @@
         "properties": {
           "sessionId": {
             "type": "string"
+          },
+          "itemCode": {
+            "enum": [
+              "all",
+              "whole",
+              "vital",
+              "sprint",
+              "reach",
+              "jump",
+              "pullup",
+              "situp",
+              "run800",
+              "run1000"
+            ]
           },
           "attendance": {
             "enum": [
@@ -2488,7 +2508,7 @@
           },
           {
             "action": "getBookingPage",
-            "summary": "分页查预约（可按场次/关键词/到场状态）",
+            "summary": "分页查预约（可按场次/项目/关键词/到场状态）",
             "role": "admin",
             "args": [
               {

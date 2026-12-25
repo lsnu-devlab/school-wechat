@@ -61,9 +61,9 @@ async function reset(){
       [id,round,s.title,s.location,s.date+'T'+s.startTime+':00+08:00',s.date+'T'+s.endTime+':00+08:00',s.bookingDeadline+':00+08:00',s.capacity,s.state])
   }
   for(const b of await fixture.getBookings()){
-    await db.query('INSERT INTO fitness.bookings(id,student_id,round_id,session_id,status,credential_hash,credential_ciphertext,checked_in_at,checked_in_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+    await db.query('INSERT INTO fitness.bookings(id,student_id,round_id,session_id,status,credential_hash,credential_ciphertext,checked_in_at,checked_in_by,item_code) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
       [randomUUID(),studentIds.get(b.student.id),round,sessionIds.get(b.sessionId),b.status,hash(b.credential),crypto.seal(b.credential),
-        b.checkedInAt?b.checkedInAt+'+08:00':null,b.checkedInAt?admin:null])
+        b.checkedInAt?b.checkedInAt+'+08:00':null,b.checkedInAt?admin:null,b.itemCode||null])
   }
   for(const batch of await fixture.getResultBatches()){
     const id=randomUUID()

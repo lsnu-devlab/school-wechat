@@ -23,7 +23,7 @@
 
 getStudentPage({page,pageSize,search?,college?}) 返回 {items,total,colleges}；getSessionPage({page,pageSize,search?,state?,date?}) 返回 {items,total}；getResultBatchPage({page,pageSize,search?,published?}) 返回 {items,total,page,pageSize}。page 从1开始，pageSize最大100。批次摘要包含 recordCount，records为空，不能将它当作完整报告；详情使用 getResultBatch(id)。getOverview 返回服务端日期、今日占用/签到/待签到、待发布批次数、近期五场与学院聚合。旧全量接口保留兼容，新增页面优先使用分页与汇总。
 
-Web 预约查询使用 getBookingPage({page,pageSize,sessionId?,search?,attendance?})，attendance 为 all/pending/signed，返回 {items,total,page,pageSize}。搜索和筛选在数据库分页前完成，学生信息批量装配。页面每页20条；导出使用同一筛选条件按每批100条获取完整名单，不把当前页误作全部结果。signed 保留原页面对已签到及兼容结束状态的分类口径。
+Web 预约查询使用 getBookingPage({page,pageSize,sessionId?,search?,attendance?,itemCode?})，attendance 为 all/pending/signed，itemCode 省略或 all 表示全部项目、whole 表示未记录项目的旧整场预约、其余为体测项目编码；返回 {items,total,page,pageSize}，记录包含可选 itemCode/itemName（旧整场不返回）。搜索和筛选在数据库分页前完成，学生信息批量装配。页面每页20条；导出使用同一筛选条件按每批100条获取完整名单，不把当前页误作全部结果。signed 保留原页面对已签到及兼容结束状态的分类口径。学院账号需 students.view，服务端固定按本院且本校区（沿用校区权限规则，旧空校区兼容）范围查询和导出，拒绝跨学院范围参数，并记录 college_bookings_read 审计。学院返回的记录不包含预约凭证（credential 为空），关键词搜索只匹配姓名和学号，不匹配预约码；学院只能调用 admin/getBookingPage，checkin 组接口仍对学院拒绝。电话端/学校管理员接口保持原返回。
 
 项目名额与签到统计使用 getProjectUsage({page,pageSize,date?,project?})，返回 {available,rows,total,page,pageSize,summary,filters}；rows 含 date/college/project/quota/occupied/remaining/checkedIn/checkInRate，checkInRate 在占用为 0 时为 null（页面显示“无样本”）。仅学校管理员或有 reports.view 的学院可调用，学院范围由服务端固定。正式后端目前返回 available:false 的空结果，真实统计需等 #74 的项目名额/预约数据与 #48 的现场签到数据接入；本地开发服务可注入 tests/fixtures/local-project-usage.cjs 样例，管理端只在本地 Vite + 本机后端时显示该页签，正式构建不显示、不请求，也不把模拟数据带回正式后端。
 

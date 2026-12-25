@@ -108,6 +108,7 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
               if(!scopeCollege)administrator(actor)
               return {success:true,data:await pages.projectUsage(args[0],scopeCollege)}
             }
+            if(group==='checkin'&&actor.access?.level==='college')throw new BusinessError('FORBIDDEN','学院账号不能使用现场签到接口')
             if(group==='checkin'&&!['findCredential','changeBooking','getSessions','getBookingPage'].includes(action))bad('未知签到操作')
             data=await admin.dispatch(actor,action,args)
           }else if(group==='appointment'){
