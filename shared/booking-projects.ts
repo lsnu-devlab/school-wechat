@@ -78,6 +78,6 @@ export function bookingProjectVenue(
  * 兼容 #80 合并后的旧引用：整场筛选值（多项目模型中即「没有 booking_items 的旧整场预约」）。
  */
 export const wholeSessionProject = 'whole'
-/** 兼容旧导出名（#80 合并兼容）：预约项目目录；同时带旧占位实现使用的 `id`（与 code 相同）字段。 */
-export const bookingProjects = BOOKING_PROJECTS.map(item => ({...item, id: item.code}))
+/** 兼容旧导出名（#80 合并兼容）：预约项目目录。 */
+export const bookingProjects = BOOKING_PROJECTS
 export const bookingProjectCodes = BOOKING_PROJECT_CODES

@@ -18,10 +18,10 @@ import {createQueryPages} from './query-pages'
 import {createExemptions} from './exemptions'
 import {createNotifications} from './notifications'
 import {accessLogPage,recordAccess} from './access-audit'
-import {systemAdministrator} from './models'
+import {administrator, systemAdministrator} from './models'
 import {createFeedback} from './feedback'
 import {checkinStaff} from './models'
-import {staffCampus} from './access'
+import {staffCampus, requireCollege, collegeCampus} from './access'
 import type {Actor} from './models'
 import {randomUUID} from 'node:crypto'
 import {sessionEligibility} from './colleges'
@@ -102,9 +102,19 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
             if(group==='admin'&&['getExemptionPage','getExemptionDetail','reviewExemption'].includes(action))return {success:true,data:await exemptions.dispatch(actor,action,args)}
             if(group==='admin'&&action==='getSessionOptionPage'){checkinStaff(actor);return {success:true,data:await pages.sessionOptions(args[0],staffCampus(actor))}}
             if(group==='admin'&&action==='getWorkbenchPage'){checkinStaff(actor);return {success:true,data:await pages.workbench(args[0],staffCampus(actor))}}
-            // 学院账号不得经现场签到组绕过学院/校区边界（develop #80）。
+            if(group==='admin'&&action==='getProjectUsage'){
+              // 学校管理员看全校；有 reports.view 的学院只能看本院校区、面向本学院开放的场次。
+              if(actor.access?.level==='college'){
+                const college=requireCollege(actor,'reports.view')
+                return {success:true,data:await pages.projectUsage(args[0],college,collegeCampus(actor))}
+              }
+              administrator(actor)
+              return {success:true,data:await pages.projectUsage(args[0])}
+            }
+            if(group==='admin'&&['getCheckinExceptionPage'].includes(action)){checkinStaff(actor);return {success:true,data:await admin.dispatch(actor,action,args)}}
+            if(group==='checkin'&&!['findCredential','changeBooking','getSessions','getBookingPage','addCheckinException','getCheckinExceptionPage'].includes(action))bad('未知签到操作')
+            // 学院账号不得经现场签到组绕过学院/校区边界。
             if(group==='checkin'&&actor.access?.level==='college')throw new BusinessError('FORBIDDEN','学院账号不能使用现场签到接口')
-            if(group==='checkin'&&!['findCredential','changeBooking','getSessions','getBookingPage'].includes(action))bad('未知签到操作')
             data=await admin.dispatch(actor,action,args)
           }else if(group==='appointment'){
             const person=studentId(actor)

@@ -143,3 +143,9 @@ Mock 工厂在 `miniprogram/admin/services/mock.ts`，只依赖纯 TS 业务代�
 - 编辑已配置项目的场次：显示各项目已占用，名额不能低于占用、不能取消有占用的项目；保存后重新打开数值一致（`AdminSession.items` 含 `capacity/occupied/remaining`）。
 - 列表「预约 / 容量」列在项目场次显示「N 个项目」，旧整场显示「整场」。
 - 选择校区自动带出地点改为 `campusVenue(campus)`：苏稽「文体中心一楼 / 田径场」，海棠「北校区操场」。
+
+## 项目预约运营闭环（#75）
+
+- **预约查询**（`Bookings.vue`）：新增「项目」列与项目筛选（全部项目 / 整场 / 10 个项目，来自 `BOOKING_PROJECTS`）；筛选变化回第一页、服务端分页；「导出当前名单」CSV 新增「项目」列（`名称（场地）`，旧整场为「整场」），条件与列表一致。学院账号有 `students.view` 时菜单出现「预约查询」，页面不显示场次筛选入口（学校专用场次接口对学院 `FORBIDDEN`），只列本院本校区记录且预约码为空；跨院参数被拒并记审计。
+- **项目名额与签到统计**（`ProjectUsage.vue`）：学校「体测统计」与学院「本院体测统计」都新增「项目名额与签到」页签；可按日期/项目/校区筛选（选项来自真实数据的 `filters`），展示名额、占用、剩余、已签到、签到率；占用为 0 时签到率显示「无样本」，剩余为 0 显示「已满」；服务端分页、汇总为同筛选全量合计。学院端校区固定本院、需 `reports.view`。口径见 [project-operations.md](project-operations.md)。
+- **现场签到**（`miniprogram/admin/pages/checkin`）：核验结果展示所选的每个项目及场地；可填写异常原因登记（只留记录，不改签到状态），下方展示当前场次/校区异常记录。详见 [project-operations.md](project-operations.md)。

@@ -23,3 +23,13 @@
   margin-top: 24rpx;
   padding-top: 24rpx;
 }
+
+.credential-items { margin-top: 20rpx; padding-top: 16rpx; border-top: 1rpx solid #eef2f3; }
+.credential-item { display: flex; justify-content: space-between; align-items: baseline; gap: 16rpx; padding: 10rpx 0; }
+.credential-item-name { font-size: 28rpx; font-weight: 500; color: #203b36; }
+.exception-entry { margin-top: 20rpx; }
+.exception-form { margin-top: 16rpx; padding-top: 16rpx; border-top: 1rpx solid #eef2f3; display: flex; flex-direction: column; gap: 12rpx; }
+.exception-error { color: #c34040; font-size: 24rpx; }
+.exception-actions { display: flex; justify-content: flex-end; gap: 16rpx; margin-top: 8rpx; }
+.exception-item { padding: 16rpx 0; border-bottom: 1rpx solid #eef2f3; display: flex; flex-direction: column; gap: 6rpx; }
+.exception-item:last-child { border-bottom: 0; }

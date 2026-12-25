@@ -1,8 +1,10 @@
 import {BusinessError} from '../core/errors'
 import {read,type SqlPool,type Row} from './sql'
-import {object,integer,text,bad} from './validation'
-import type {StatisticsResult,StatisticsRow} from '../../shared/statistics'
+import {object,integer,text,date,bad} from './validation'
+import type {StatisticsResult,StatisticsRow,ProjectUsageResult,ProjectUsageRow} from '../../shared/statistics'
 import {statisticsCharts} from './statistics-charts'
+import {isCampus} from '../../shared/campus'
+import {BOOKING_PROJECTS,bookingProjectName,isBookingProjectCode} from '../../shared/booking-projects'
 const counts="count(*) AS count,count(total_score) AS scored,count(*) FILTER(WHERE total_score>=60) AS passed,count(*) FILTER(WHERE total_score>=90) AS excellent"
 function result(r:Row):StatisticsRow {const scored=Number(r.scored);return {name:String(r.name||'全部'),count:Number(r.count),scored,passed:Number(r.passed),excellent:Number(r.excellent),passRate:scored?Number((100*Number(r.passed)/scored).toFixed(1)):null,excellentRate:scored?Number((100*Number(r.excellent)/scored).toFixed(1)):null}}
 export async function statistics(pool:SqlPool,input:unknown,scopeCollege?:string,scopeCampus?:string|null):Promise<StatisticsResult>{
@@ -27,4 +29,56 @@ export async function statistics(pool:SqlPool,input:unknown,scopeCollege?:string
   const charts=q.includeCharts===false?undefined:await statisticsCharts(c,base,params,q)
   return {groupTotal,years,summary,groups:grouped,trend,weak,...(charts?{charts}:{})}
  })
+}
+
+const usageRate = (checkedIn: number, occupied: number) => occupied > 0 ? Number((100 * checkedIn / occupied).toFixed(1)) : null
+
+/**
+ * 项目名额与签到统计（#75）。
+ * 口径：按「日期 × 校区 × 项目」汇总 session_item_attendance（取消/超时/补位后的有效占用、已签到数）。
+ * 学院账号只能看到本学院校区、且面向本学院开放的场次（session_colleges 为空或包含本学院）；传别的校区直接拒绝。
+ * 占用为 0 时签到率为 null，前端显示「无样本」。
+ */
+export async function projectUsage(pool: SqlPool, input: unknown, scopeCollege?: string, scopeCampus?: string | null): Promise<ProjectUsageResult> {
+  const q = object(input)
+  const page = q.page === undefined ? 1 : integer(q.page, 1, 100000)
+  const pageSize = q.pageSize === undefined ? 20 : integer(q.pageSize, 1, 100)
+  const day = q.date ? date(q.date) : null
+  const project = q.project && q.project !== 'all' ? text(q.project, 20) : null
+  if (project && !isBookingProjectCode(project)) bad('项目筛选条件有误')
+  let campus = q.campus ? text(q.campus, 10) : null
+  if (campus && !isCampus(campus)) bad('校区筛选条件有误')
+  if (scopeCollege && scopeCampus) {
+    if (campus && campus !== scopeCampus) throw new BusinessError('FORBIDDEN', '只能查看本院所在校区的统计')
+    campus = scopeCampus
+  }
+  const scopeParam = scopeCollege || null
+  const scopeWhere = " AND ($4::text IS NULL OR NOT EXISTS(SELECT 1 FROM fitness.session_colleges sc WHERE sc.session_id=s.id) OR EXISTS(SELECT 1 FROM fitness.session_colleges sc JOIN fitness.colleges co ON co.id=sc.college_id WHERE sc.session_id=s.id AND co.name=$4))"
+  const params = [day, project, campus, scopeParam]
+  return read(pool, async c => {
+    const base = ` FROM fitness.session_item_attendance sia JOIN fitness.sessions s ON s.id=sia.session_id
+      WHERE ($1::date IS NULL OR (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$1::date)
+        AND ($2::text IS NULL OR sia.item_code=$2) AND ($3::text IS NULL OR s.campus=$3)` + scopeWhere
+    const grouped = `SELECT (s.start_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date, s.campus AS campus, sia.item_code AS project,
+        sum(sia.capacity)::bigint AS quota, sum(sia.occupied_count)::bigint AS occupied, sum(sia.checked_in_count)::bigint AS checked_in` + base + ' GROUP BY 1,2,3'
+    const total = Number((await c.query('SELECT count(*) AS n FROM (' + grouped + ') g', params)).rows[0].n)
+    const raw = (await c.query(grouped + ' ORDER BY date DESC, campus, project LIMIT $5 OFFSET $6', [...params, pageSize, (page - 1) * pageSize])).rows
+    const sums = (await c.query(`SELECT coalesce(sum(g.quota),0)::bigint AS quota, coalesce(sum(g.occupied),0)::bigint AS occupied, coalesce(sum(g.checked_in),0)::bigint AS checked_in FROM (` + grouped + ') g', params)).rows[0]
+    const dates = (await c.query(`SELECT DISTINCT (s.start_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date FROM fitness.session_items si JOIN fitness.sessions s ON s.id=si.session_id
+      WHERE ($1::text IS NULL OR s.campus=$1) AND ($2::text IS NULL OR NOT EXISTS(SELECT 1 FROM fitness.session_colleges sc WHERE sc.session_id=s.id) OR EXISTS(SELECT 1 FROM fitness.session_colleges sc JOIN fitness.colleges co ON co.id=sc.college_id WHERE sc.session_id=s.id AND co.name=$2))
+      ORDER BY date DESC`, [campus, scopeParam])).rows.map(r => String(r.date))
+    const projects = (await c.query(`SELECT DISTINCT si.item_code AS code FROM fitness.session_items si JOIN fitness.sessions s ON s.id=si.session_id
+      WHERE ($1::text IS NULL OR s.campus=$1) AND ($2::text IS NULL OR NOT EXISTS(SELECT 1 FROM fitness.session_colleges sc WHERE sc.session_id=s.id) OR EXISTS(SELECT 1 FROM fitness.session_colleges sc JOIN fitness.colleges co ON co.id=sc.college_id WHERE sc.session_id=s.id AND co.name=$2))`, [campus, scopeParam])).rows.map(r => String(r.code))
+    const rows: ProjectUsageRow[] = raw.map(r => {
+      const quota = Number(r.quota), occupied = Number(r.occupied), checkedIn = Number(r.checked_in)
+      return { key: `${r.date}|${r.campus}|${r.project}`, date: String(r.date), campus: String(r.campus || ''), project: String(r.project),
+        projectName: bookingProjectName(String(r.project)), quota, occupied, remaining: quota - occupied, checkedIn,
+        checkInRate: usageRate(checkedIn, occupied) }
+    })
+    const quota = Number(sums.quota), occupied = Number(sums.occupied), checkedIn = Number(sums.checked_in)
+    const ordered = BOOKING_PROJECTS.filter(row => projects.includes(row.code)).map(row => ({ code: row.code, name: row.name }))
+    return { rows, total, page, pageSize,
+      summary: { quota, occupied, remaining: quota - occupied, checkedIn, checkInRate: usageRate(checkedIn, occupied) },
+      filters: { dates, projects: ordered } }
+  })
 }

@@ -1,6 +1,7 @@
 import {read,dbNow,type SqlPool} from './sql'
 import {integer,object} from './validation'
 import {booking,bookingSelect,activeBookingFilter,reportSelect,adminSession,sessionSelect} from './models'
+import {projectUsage as projectUsageStats} from './statistics'
 export function createQueryPages(pool:SqlPool,decrypt:(value:string)=>string){
  const query=(value:unknown)=>{const q=object(value);return {page:integer(q.page,1,100000),pageSize:integer(q.pageSize,1,100),status:q.status}}
  return {
@@ -29,6 +30,7 @@ export function createQueryPages(pool:SqlPool,decrypt:(value:string)=>string){
   const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at,s.id LIMIT $'+(n+1)+' OFFSET $'+(n+2),[...value,q.pageSize,(q.page-1)*q.pageSize])).rows
   const counts=(await c.query("SELECT coalesce(sum(a.occupied_count),0) AS booked,coalesce(sum(a.checked_in_count),0) AS signed FROM fitness.sessions s JOIN fitness.session_attendance a ON a.session_id=s.id WHERE s.start_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND s.start_at<(($1::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')"+(campus?" AND (s.campus=$2 OR s.campus='')":''),value)).rows[0]
   return {...q,total,day,items:rows.map(adminSession),counts:{booked:Number(counts.booked),checkedIn:Number(counts.signed)}}
- })}
+ })},
+ projectUsage(value:unknown,scopeCollege?:string,scopeCampus?:string|null){return projectUsageStats(pool,value,scopeCollege,scopeCampus)}
  }
 }

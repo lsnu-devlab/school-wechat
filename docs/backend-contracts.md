@@ -80,3 +80,14 @@ linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；�
 - `Booking` / `AdminBooking` 增加 `items[]`（项目 + 各自场地）；`AdminSession` 增加 `items[]`（容量/占用/余量）；学校消息正文带预约项目与场地。
 - 迁移 `0024_project_booking.sql` 先于函数发布；本次未部署云端。
 
+## 项目预约运营闭环（#75）
+
+完整设计与迁移说明见 [project-operations.md](project-operations.md)。要点：
+
+- `admin/getBookingPage` / `checkin/getBookingPage`：`itemCode` 可选（`all` 全部、`whole` 仅旧整场、项目目录编码按 `booking_items` 过滤）；`AdminBooking.items[]` 带名称与各自场地；分页、计数、状态/场次/关键词组合筛选与 CSV 导出同一条件。
+- 学院账号：`admin/getBookingPage` 固定 `students.college=本院` 且 `campus=collegeCampus(actor)`，强制 `allowCredential=false`（`credential=''`、关键词不匹配预约码）；缺 `students.view`、跨院 `college` 参数返回 `FORBIDDEN`（后者记 `access_denied:*`），读取成功记 `admin_events('college_bookings_read')`；`checkin` 组对学院整体 `FORBIDDEN`。
+- `admin/getProjectUsage`：按「日期 × 校区 × 项目」汇总真实 `session_item_attendance`；返回 `rows/total/page/pageSize/summary/filters{dates,projects}`；`checkInRate` 在 `occupied=0` 时为 `null`（无样本）；学院需 `reports.view`，固定本院校区、仅面向本学院开放的场次；传其他校区 `FORBIDDEN`。
+- `checkin/addCheckinException({bookingId,reason})` / `checkin/getCheckinExceptionPage({page,pageSize,sessionId?})`（`admin` 组也可调用）：迁移 `0025_checkin_exceptions.sql`，只追加记录，不改变签到状态；签到员按负责校区限制，学院禁止；登记写 `admin_events('checkin_exception')`。
+- 小程序签到页展示 `booking.items`、支持登记异常（不改状态）并回读异常列表；`tests/project-checkin-page.cjs` 覆盖。
+- 迁移 `0025_checkin_exceptions.sql` 先于函数发布；本次未部署云端。
+
