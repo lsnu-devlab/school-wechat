@@ -2,7 +2,7 @@ import { callCloud } from './cloud-client'
 import type { AccountPage, ReportRevision, ReportRevisionInput, ManagementReadService, PageQuery, PageResult, CollegeReportRow, CollegeOverview } from '../../../shared/administration'
 import type { AccountAccessInput } from '../../../shared/access'
 import type {College} from '../../../shared/colleges'
-import type {StatisticsQuery,StatisticsResult} from '../../../shared/statistics'
+import type {StatisticsQuery,StatisticsResult,ProjectUsageQuery,ProjectUsageResult} from '../../../shared/statistics'
 import type { ResultBatch } from './admin'
 export interface Round { id:string; name:string; academicYear:string; sequence:number;windowVersion:number;opens:string|null;closes:string|null;reviewUntil:string|null }
 type ReadResult<K extends keyof ManagementReadService> = Awaited<ReturnType<ManagementReadService[K]>>
@@ -10,6 +10,7 @@ export const managementService = {
   getAccountStudentPage:(query:PageQuery)=>callCloud<ReadResult<'getStudentPage'>>('auth','getAccountStudentPage',[query]),
   getStudentClassPage:(query:PageQuery & {college?:string})=>callCloud<PageResult<{college:string;className:string;students:number}>>('admin','getStudentClassPage',[query]),
   getStatistics:(query:StatisticsQuery,exporting=false)=>callCloud<StatisticsResult>('admin',exporting?'exportStatistics':'getStatistics',[query]),
+  getProjectUsage:(query:ProjectUsageQuery)=>callCloud<ProjectUsageResult>('admin','getProjectUsage',[query]),
   getColleges:()=>callCloud<College[]>('admin','getColleges'),
   saveCollege:(input:{id?:string;version?:number;name:string})=>callCloud<{id:string;name:string}>('admin','saveCollege',[input]),
   getCollegeClassPage:(query:PageQuery)=>callCloud<PageResult<{className:string;students:number}>>('admin','getCollegeClassPage',[query]),

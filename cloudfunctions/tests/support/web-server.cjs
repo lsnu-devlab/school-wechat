@@ -17,6 +17,8 @@ const {evaluateReport} = require('../../../miniprogram/domain/scoring.ts')
 const key = 'cd'.repeat(32), crypto = createCrypto(key)
 let db,backend
 const localDevelopment=process.env.SPORTS_LOCAL_DEV==='1'
+// 管理端浏览器联调/本地预览才注入项目统计样例；正式后端与普通 SQL 测试不加载。
+const projectUsagePreviewEnabled=localDevelopment||process.env.SPORTS_ADMIN_PREVIEW==='1'
 // 仅本地演示：按登录令牌记录“选了哪份补测报告→约了哪张单”，模拟 #52 预约后的状态回写。
 const localRetestState=new Map()
 async function reset(){
@@ -165,7 +167,16 @@ const server=http.createServer(async(req,res)=>{
     const event=JSON.parse(body)
     if(req.headers.authorization)event.accessToken=req.headers.authorization.replace(/^Bearer /i,'')
     const group=req.url.slice(1),payload=await backend.dispatch(group,event)
-    res.end(JSON.stringify(withLocalRetest(group,event,payload)))
+    let result=withLocalRetest(group,event,payload)
+    if(projectUsagePreviewEnabled&&group==='admin'&&event.action==='getProjectUsage'&&result&&result.success===true){
+      const session=await backend.dispatch('auth',{action:'getSession',args:[],accessToken:event.accessToken})
+      const access=session&&session.success===true?session.data&&session.data.access:null
+      if(access&&['school','college'].includes(access.level)){
+        const {projectUsagePreview}=require('../../../tests/fixtures/local-project-usage.cjs')
+        result={success:true,data:projectUsagePreview(event.args&&event.args[0],access.level==='college'?access.college:undefined)}
+      }
+    }
+    res.end(JSON.stringify(result))
   }catch{res.writeHead(500).end('{"success":false,"error":{"code":"INTERNAL_ERROR","message":"测试服务异常"}}')}
 })
 if(localDevelopment)setInterval(()=>{if(backend)void backend.runScheduled().catch(()=>console.error('Local system tasks failed'))},30000).unref()
