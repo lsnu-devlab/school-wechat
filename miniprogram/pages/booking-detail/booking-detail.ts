@@ -60,7 +60,13 @@ Component({
     openCode() { if(this.data.booking)this.setData(bookingPresentation(this.data.booking)); if(this.data.usableCode) this.setData({codePopup:true}) },
     closeCode() { this.setData({codePopup:false}) },
     refreshManually() { void this.refresh(true) },
-    nextStep() { wx.switchTab({url:this.data.nextAction==='results'?routes.results:routes.sessions}) },
+    nextStep() {
+      // 普通「查看成绩 / 重新预约」不继承补测或改约上下文：取消后的「重新预约」必须进普通选场，不能误入补测/改约。
+      const app = getApp<IAppOption>()
+      app.globalData.retestReportId = ''
+      if (this.data.nextAction !== 'results') app.globalData.bookingToChange = ''
+      wx.switchTab({ url: this.data.nextAction === 'results' ? routes.results : routes.sessions })
+    },
     reschedule() {
       if (!this.data.booking?.actions.reschedule) return
       const app = getApp<IAppOption>()

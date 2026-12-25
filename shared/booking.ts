@@ -14,6 +14,8 @@ export interface SessionRecord {
   cancelUntil: number
   capacity: number
   state: 'open' | 'paused' | 'closed'
+  /** 补测场次：只在专门补测时段开放，普通场次不出现补考选项（#76）。 */
+  isRetest?: boolean
 }
 export interface BookingRecord {
   id: string
@@ -25,6 +27,8 @@ export interface BookingRecord {
   credentialCiphertext?: string
   backfillAt?: number
   cancelReason?: 'student' | 'timeout'
+  /** 补测预约关联的原成绩；普通预约为空。 */
+  retestReportId?: string
   version: number
   createdAt: number
   updatedAt: number

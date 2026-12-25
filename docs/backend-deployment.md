@@ -71,3 +71,8 @@ CREDENTIAL_KEY 是32字节十六进制密钥，需备份。预约凭证与完整
 Web 账号管理已接预录、UID 关联、密码重置及启停；场次支持创建与选择轮次，取消/改约截止独立配置且不能晚于开始。原调用未提供 cancelUntil 时沿用 bookingDeadline。成绩列表按批次分页，点击详情/导出时加载单批；学生/场次列表分页，概览使用聚合接口。成绩修订须先撤回发布，保留修订原因与前后快照。
 
 待验收：标准规格内网协议入口、真实平台账户管理权限、令牌策略、微信真机上下文、多连接超卖/死锁/提交响应丢失、网关认证及托管路径。当前没有任何云端部署完成的声明。
+
+## 补考全链路迁移（#76，本地实现、未部署）
+
+- 迁移顺序（合并最新 origin/develop 后）：`0023_booking_item_project.sql`（上游 #80，已有则跳过）→ `0024_campus_venues.sql`（上游 #84 校区场地口径）→ `0025_project_booking.sql`（#74 多项目预约）→ `0026_checkin_exceptions.sql`（#75 签到异常）→ `0027_retest.sql`（#76 补考）。新增 `0027_retest.sql`：`fitness.sessions.is_retest`、`fitness.bookings.retest_report_id`、`result_batches.kind` CHECK 扩为 `('import','exempt','retest')`、`report_revisions.source`（默认 `'revise'`）及对应索引；默认值保持普通场次/普通修订行为不变，可先执行迁移再发布函数。发布顺序：
+- 补测成绩发布时在同一事务内覆盖原成绩并写 `report_revisions(source='retest')`；补测批次不可撤回。部署前请备份 `fitness.result_batches`/`fitness_reports`/`fitness.report_items`/`fitness.report_revisions` 以便核对覆盖记录。

@@ -20,6 +20,7 @@ export function bookingRecord(row: Row): BookingRecord {
     credentialHash: String(row.credential_hash), credentialCiphertext: row.credential_ciphertext ? String(row.credential_ciphertext) : undefined,
     ...(row.backfill_at ? { backfillAt: millis(row.backfill_at) } : {}),
     ...(row.cancel_reason ? { cancelReason: row.cancel_reason as BookingRecord['cancelReason'] } : {}),
+    ...(row.retest_report_id ? { retestReportId: String(row.retest_report_id) } : {}),
     version: Number(row.version), createdAt: millis(row.created_at), updatedAt: millis(row.updated_at),
   }
 }
@@ -130,7 +131,8 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
         return row ? {id:String(row.id),roundId:String(row.round_id),startAt:millis(row.start_at),endAt:millis(row.end_at),
           bookingDeadline:millis(row.booking_deadline),cancelUntil:millis(row.cancel_until),
           ...(row.booking_open_at?{bookingOpenAt:millis(row.booking_open_at)}:{}),
-          capacity:Number(row.capacity),state:row.state as 'open'|'paused'|'closed'} : null
+          capacity:Number(row.capacity),state:row.state as 'open'|'paused'|'closed',
+          isRetest:Boolean(row.is_retest)} : null
       },
       async getBooking(id, forUpdate = false) {
         const row = (await client.query('SELECT * FROM fitness.bookings WHERE id=$1'+(forUpdate?' FOR UPDATE':''),[id])).rows[0]
@@ -143,6 +145,10 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
       async studentSex(studentId) {
         const row = (await client.query('SELECT sex FROM fitness.students WHERE id=$1', [studentId])).rows[0]
         return row && (row.sex === 'male' || row.sex === 'female') ? row.sex : null
+      },
+      async getRetestReport(studentId, reportId) {
+        const row = (await client.query("SELECT f.id,f.source,b.round_id FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id WHERE f.id=$1 AND f.student_id=$2 AND b.published AND b.kind<>'retest'", [reportId, studentId])).rows[0]
+        return row ? { id: String(row.id), roundId: row.round_id ? String(row.round_id) : null, source: row.source === 'exempt' ? 'exempt' : 'import' } : null
       },
       async getSessionItemUsage(sessionId) {
         const rows = (await client.query('SELECT item_code,capacity,occupied_count,remaining,backfill_remaining FROM fitness.session_item_attendance WHERE session_id=$1 ORDER BY item_code', [sessionId])).rows
@@ -175,9 +181,9 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
         await expireBookings(client, id)
       },
       async insertBooking(b) {
-        await client.query('INSERT INTO fitness.bookings(id,student_id,round_id,session_id,status,credential_hash,credential_ciphertext,created_at,updated_at,backfill_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+        await client.query('INSERT INTO fitness.bookings(id,student_id,round_id,session_id,status,credential_hash,credential_ciphertext,created_at,updated_at,backfill_at,retest_report_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
           [b.id,b.studentId,b.roundId,b.sessionId,b.status,b.credentialHash,b.credentialCiphertext,new Date(b.createdAt),new Date(b.updatedAt),
-            b.backfillAt === undefined ? null : new Date(b.backfillAt)])
+            b.backfillAt === undefined ? null : new Date(b.backfillAt),b.retestReportId ?? null])
       },
       async updateBooking(b, expectedVersion) {
         const result = await client.query('UPDATE fitness.bookings SET session_id=$2,status=$3,credential_hash=$4,credential_ciphertext=$5,version=version+1,updated_at=$6,backfill_at=$8,cancel_reason=$9 WHERE id=$1 AND version=$7',

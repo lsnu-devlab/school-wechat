@@ -12,6 +12,7 @@ import { campusOfCollege, isCampus, type Campus } from '../../shared/campus'
 import { hash } from './crypto'
 import { dbNow, type SqlClient } from './sql'
 import { report, reportSelect, student } from './models'
+import { coverWithRetest } from './revisions'
 export async function getBatch(c:SqlClient,id:string,reportId?:string):Promise<ResultBatch>{
   const row=(await c.query('SELECT *,test_date::text AS day FROM fitness.result_batches WHERE id=$1',[id])).rows[0]
   if(!row)throw new BusinessError('NOT_FOUND','成绩批次不存在')
@@ -27,7 +28,7 @@ export async function getBatch(c:SqlClient,id:string,reportId?:string):Promise<R
   }
   const start=Number(row.academic_year_start)
   return {id:String(row.id),name:String(row.name),academicYear:start+'—'+(start+1),date:String(row.day),
-    published:Boolean(row.published),version:Number(row.version),records}
+    published:Boolean(row.published),version:Number(row.version),records,...(row.kind&&row.kind!=='import'?{kind:String(row.kind) as ResultBatch['kind']}:{})}
 }
 function csvTable(value:unknown,headers:string[]){
   if(typeof value!=='string'||Buffer.byteLength(value,'utf8')>1024*1024)bad('文件限1 MB')
@@ -87,7 +88,10 @@ export async function previewImport(c:SqlClient,actorId:string,csv:unknown,metad
   const roundId=uuid(input.roundId)
   const round=(await c.query('SELECT academic_year_start FROM fitness.test_rounds WHERE id=$1',[roundId])).rows[0]
   if(!round || Number(round.academic_year_start)!==start)bad('请选择与所属学年一致的测试轮次')
-  const meta:ImportMeta={name:text(input.name,50),academicYear:start+'—'+(start+1),date:date(input.date),roundId}
+  // 成绩类型：默认普通成绩；retest = 补测成绩（发布时覆盖同一学生原成绩并自动写修订历史）。
+  const kind=input.kind===undefined||input.kind==='import'?'import':input.kind==='retest'?'retest':null
+  if(!kind)bad('成绩类型无效')
+  const meta:ImportMeta={name:text(input.name,50),academicYear:start+'—'+(start+1),date:date(input.date),roundId,...(kind==='retest'?{kind:'retest' as const}:{})}
   if(meta.date>shanghaiDay(now))bad('测试日期不能晚于今天')
   const table=csvTable(csv,csvHeaders),seen=new Set<string>(),rows:ImportPreview['rows']=[]
   for(const [index,cells] of table.slice(1).entries()){
@@ -103,6 +107,11 @@ export async function previewImport(c:SqlClient,actorId:string,csv:unknown,metad
     if(values.some(value=>!isMeasurementValue(value)))errors.push('测量值无效，最多三位小数')
     if(values.length!==8||values.some((v,i)=>!Number.isFinite(v)||(i===4?false:i===6?v<0||!Number.isInteger(v):v<=0))||
       !Number.isInteger(values[2])||!Number.isInteger(values[7]))errors.push('测量值格式有误，次数、肺活量和耐力秒数须为整数')
+    // 补测成绩必须能追溯到该轮次已发布原成绩（发布时将覆盖它）。
+    if(kind==='retest'&&raw&&!errors.length){
+      const original=(await c.query("SELECT 1 FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id WHERE f.student_id=$1 AND b.round_id=$2 AND b.published AND b.kind<>'retest' LIMIT 1",[raw.id,roundId])).rows.length
+      if(!original)errors.push('该轮次没有已发布原成绩，不能导入补测成绩')
+    }
     rows.push({line:index+2,studentNo,name,errors,record:raw&&!errors.length?resultRecord(student(raw),cells,meta,now):null})
   }
   const preview={token:randomUUID(),rows,valid:rows.filter(x=>!x.errors.length).length,invalid:rows.filter(x=>x.errors.length).length}
@@ -131,8 +140,8 @@ export async function confirmImport(c:SqlClient,actorId:string,token:string):Pro
     const exempt=(await c.query("SELECT 1 FROM fitness.exempt_applications WHERE student_id=$1 AND round_id=$2 AND status='approved'",[person,roundId])).rows.length
     if(exempt)throw new BusinessError('EXEMPT_REPORT_EXISTS','该轮次已认定免测，不能再导入正常成绩')
   }
-  const id=randomUUID()
-  await c.query('INSERT INTO fitness.result_batches(id,name,academic_year_start,test_date,created_by,round_id) VALUES($1,$2,$3,$4,$5,$6)',[id,meta.name,year,meta.date,actorId,roundId])
+  const id=randomUUID(),kind=meta.kind==='retest'?'retest':'import'
+  await c.query('INSERT INTO fitness.result_batches(id,name,academic_year_start,test_date,created_by,round_id,kind) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,meta.name,year,meta.date,actorId,roundId,kind])
   for(const row of rows){
     const record=(row.payload as {record:ResultRecord}).record
     if(!record)bad('导入记录缺失')
@@ -152,10 +161,21 @@ export async function confirmImport(c:SqlClient,actorId:string,token:string):Pro
 export async function publish(c:SqlClient,actorId:string,id:string,published:boolean,version:number){
   const row=(await c.query('SELECT * FROM fitness.result_batches WHERE id=$1 FOR UPDATE',[id])).rows[0]
   if(!row)throw new BusinessError('NOT_FOUND','成绩批次不存在')
+  const isRetest=row.kind==='retest'
+  // 补测批次发布即覆盖原成绩并写修订历史，不可撤回（更正走成绩修订）。
+  if(isRetest&&!published)throw new BusinessError('CONFLICT','补测批次发布后不可撤回；如需更正请通过成绩修订处理')
   if(Number(row.version)!==version)throw new BusinessError('VERSION_CONFLICT','成绩批次已变更')
   if(published){
     const batch=await getBatch(c,id)
     if(!batch.records.length||batch.records.some(x=>!evaluateReport(x.report).complete))throw new BusinessError('CONFLICT','成绩不完整或待核分，不能发布')
+  }
+  if(isRetest){
+    // 补测成绩发布：逐项覆盖同一学生同轮次最近已发布原成绩，自动写修订历史（source='retest'）；
+    // 覆盖后补测批次的临时报告删除，原报告成为最新成绩，统计与学院报表按新值。
+    await coverWithRetest(c,actorId,id)
+    await c.query('UPDATE fitness.result_batches SET published=true,published_at=clock_timestamp(),published_by=$2::uuid,version=version+1,updated_at=clock_timestamp() WHERE id=$1',[id,actorId])
+    await c.query('INSERT INTO fitness.admin_events(id,actor_id,action,target_id) VALUES($1,$2,$3,$4)',[randomUUID(),actorId,'publish_retest',id])
+    return getBatch(c,id)
   }
   await c.query('UPDATE fitness.result_batches SET published=$2,published_at=CASE WHEN $2 THEN clock_timestamp() ELSE NULL END,published_by=CASE WHEN $2 THEN $3::uuid ELSE NULL END,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
     [id,published,actorId])

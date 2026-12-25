@@ -5,7 +5,7 @@
   <view slot="context-action" class="record-switch" bind:tap="openRecordPicker" aria-role="button">切换记录 <t-icon name="chevron-down" size="26rpx" /></view>
 </score-report>
 <!-- 补考资格卡片：五种状态由 retest-view 翻译，前端不算资格 -->
-<view wx:if="{{retestEntry.visible}}" class="retest-card retest-card--{{retestEntry.tone}}" bind:tap="openRetest" aria-role="button">
+<view wx:if="{{retestEntry.visible}}" class="retest-card retest-card--{{retestEntry.tone}}" bind:tap="openRetest" aria-role="{{retestEntry.url ? 'button' : ''}}" hover-class="{{retestEntry.url ? 'retest-card--pressed' : 'none'}}">
   <view class="retest-card-main">
     <text class="retest-card-label">{{retestEntry.label}}</text>
     <text class="retest-card-reason" wx:if="{{retestEntry.reason}}">{{retestEntry.reason}}</text>

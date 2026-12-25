@@ -143,9 +143,12 @@ add("admin", "reviseReport", "复核改分（写入 revisions 审计，批次版
     [{"reportId": "<reportId>", "batchVersion": 1, "reason": "复核",
       "items": [{"id": "sprint", "status": "measured", "value": 7.5,
                  "review": {"score": 95, "bonus": 0}}]}])
-add("admin", "getReportRevisions", "某份成绩的复核历史",
+add("admin", "getReportRevisions", "某份成绩的复核历史（含补测发布自动写入的 source=retest 覆盖修订）",
     [S(format="uuid", description="reportId")],
     {"type": "array", "items": R("ReportRevision")}, "admin", ["<reportId>"])
+add("admin", "getRetestCoveragePage", "成绩覆盖记录（#76）：补测成绩发布自动写入的修订分页，可按覆盖日期/变更项目/关键词筛选；学院账号固定本院",
+    [R("RetestCoverageQuery")], R("RetestCoveragePage"), "admin",
+    [{"page": 1, "pageSize": 20, "project": "vital"}])
 add("admin", "getRounds", "体测轮次列表",
     [], {"type": "array", "items": R("Round")}, "admin", [])
 add("admin", "createRound", "新建轮次（sequence 只能是 1 或 2）",
@@ -195,8 +198,11 @@ add("appointment", "getSlots", "可预约场次列表（只返回未结束的）
     [], {"type": "array", "items": R("TestSlot")}, "student", [])
 add("appointment", "getSlot", "单个场次详情",
     [S(format="uuid")], R("TestSlot"), "student", ["<slotId>"])
-add("appointment", "getSlotBrowser", "按日期浏览场次（学生端选场次用）",
-    [{"type": "object", "properties": {"date": S(format="date"), "page": S("integer")}}],
+add("appointment", "getSlotBrowser", "按日期浏览场次（学生端选场次用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）",
+    [{"type": "object", "properties": {"date": S(format="date"), "page": S("integer"),
+                                      "period": S(enum=["all", "am", "pm"]),
+                                      "retestReportId": S(format="uuid",
+                                          description="补考上下文（#76）：本人已发布原成绩 id，仅返回该轮次补测场次；普通预约/改约不传")}}],
     R("SimplePage"), "student", [{"date": "2026-05-30", "page": 1}])
 add("appointment", "getBookings", "我的预约（status=active 只看有效）",
     [{"type": "object", "properties": {
@@ -388,6 +394,8 @@ def schemas():
                 "cancelUntil": string, "bookingDeadline": string, "checkInDeadline": string,
                 "items": {"type": "array", "items": {"$ref": "#/components/schemas/SessionItemInput"},
                           "description": "场次项目名额；不传或空数组表示旧整场场次"},
+                "isRetest": {"type": "boolean",
+                             "description": "补测场次（#76）：仅专门补测时段开放补考预约，须按项目设置名额；其他场次不开放补考选项。已有预约的场次不能更改该标记"},
             },
         },
         "AdminSession": {
@@ -398,6 +406,7 @@ def schemas():
                 "entered": {"type": "integer"}, "completed": {"type": "integer"},
                 "items": {"type": "array", "items": {"$ref": "#/components/schemas/AdminSessionItem"},
                           "description": "已配置项目名额时的各项目容量与占用（只读视图）"},
+                "isRetest": {"type": "boolean", "description": "补测场次标记（#76）"},
             },
         },
         "SessionPageQuery": {
@@ -591,7 +600,9 @@ def schemas():
                            "itemCodes": {"type": "array", "items": {"enum": ["height", "weight", "vital", "jump", "reach",
                                                                                  "situp", "pullup", "sprint", "run800", "run1000"]},
                                          "minItems": 1, "maxItems": 10,
-                                         "description": "项目场次必填：本人所选项目（按性别过滤）；旧整场场次不传"}},
+                                         "description": "项目场次必填：本人所选项目（按性别过滤）；旧整场场次不传"},
+                           "retestReportId": {"type": "string", "format": "uuid",
+                               "description": "补测预约（#76）：补测场次必填，指向本人已发布的原成绩报告（成绩页补考入口带入）；普通场次不可传。补测预约不限次数、与原预约可共存，不支持改约"}},
         },
         "BookingChange": {
             "type": "object", "required": ["slotId", "bookingId", "requestId"],
@@ -635,6 +646,17 @@ def schemas():
                 "collegeYear": {"enum": [1, 2, 3, 4]},
                 "items": {"type": "array",
                           "items": {"$ref": "#/components/schemas/TestItem"}},
+                "retest": {"$ref": "#/components/schemas/RetestEligibility"},
+            },
+        },
+        "RetestEligibility": {
+            "type": "object", "required": ["status", "reasonText"],
+            "properties": {
+                "status": {"enum": ["eligible", "pending", "no_session", "closed", "ineligible"],
+                           "description": "补考资格五态（#76）：eligible 可预约；pending 待补测；no_session 暂无可约补测场次；closed 本轮补测已结束（隐藏入口）；ineligible 不参加补考（免测/未挂轮次）。不按成绩卡资格"},
+                "reasonText": string,
+                "pendingBookingId": {"type": "string", "format": "uuid",
+                                     "description": "pending 时对应的有效补测预约 id"},
             },
         },
         "ResultRecord": {
@@ -652,6 +674,8 @@ def schemas():
                 "records": {"type": "array",
                             "items": {"$ref": "#/components/schemas/ResultRecord"}},
                 "recordCount": {"type": "integer"},
+                "kind": {"enum": ["import", "exempt", "retest"],
+                         "description": "批次类型（#76）：retest=补测成绩，发布时覆盖同一学生同轮次原成绩并自动写修订历史，补测批次本身不进入学生成绩/统计"},
             },
         },
         "BatchPageQuery": {
@@ -670,7 +694,9 @@ def schemas():
             "type": "object", "required": ["name", "academicYear", "date"],
             "properties": {"roundId": string, "name": string,
                            "academicYear": string,
-                           "date": {"type": "string", "format": "date"}},
+                           "date": {"type": "string", "format": "date"},
+                           "kind": {"enum": ["import", "retest"],
+                                    "description": "成绩类型（#76）：import 普通成绩（默认）；retest 补测成绩——预览时校验该轮次有已发布原成绩，发布时覆盖原成绩并写修订历史"}},
         },
         "ImportRow": {
             "type": "object", "required": ["line", "studentNo", "name", "errors"],
@@ -713,6 +739,45 @@ def schemas():
                 "occurredAt": string,
                 "before": {"$ref": "#/components/schemas/FitnessReport"},
                 "after": {"$ref": "#/components/schemas/FitnessReport"},
+                "source": {"enum": ["revise", "retest"],
+                           "description": "修订来源（#76）：revise 人工修订；retest 补测成绩发布自动覆盖"},
+            },
+        },
+        "RetestCoverageQuery": {
+            "allOf": [{"$ref": "#/components/schemas/PageQuery"}],
+            "properties": {"date": {"type": "string", "format": "date"},
+                           "project": string, "search": string, "college": string},
+        },
+        "RetestCoverageChange": {
+            "type": "object", "required": ["code", "name"],
+            "properties": {"code": string, "name": string,
+                           "beforeValue": num_or_null, "afterValue": num_or_null,
+                           "beforeScore": num_or_null, "afterScore": num_or_null,
+                           "beforeStatus": string, "afterStatus": string},
+        },
+        "RetestCoverageRow": {
+            "type": "object", "required": ["id", "reportId", "occurredAt", "actor", "reason", "student", "changed"],
+            "properties": {
+                "id": string, "reportId": string, "occurredAt": string, "actor": string,
+                "reason": string, "batchName": string,
+                "student": {"type": "object", "properties": {"id": string, "name": string, "studentNo": string,
+                                                             "college": string, "className": string}},
+                "date": {"type": "string", "format": "date"}, "testDate": string,
+                "totalBefore": num_or_null, "totalAfter": num_or_null,
+                "gradeBefore": string, "gradeAfter": string,
+                "changed": {"type": "array", "items": {"$ref": "#/components/schemas/RetestCoverageChange"}},
+            },
+        },
+        "RetestCoveragePage": {
+            "type": "object", "required": ["items", "total", "page", "pageSize", "filters"],
+            "properties": {
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/RetestCoverageRow"}},
+                "total": {"type": "integer"}, "page": {"type": "integer"}, "pageSize": {"type": "integer"},
+                "filters": {"type": "object", "properties": {
+                    "dates": {"type": "array", "items": string},
+                    "projects": {"type": "array", "items": {"type": "object",
+                        "properties": {"code": string, "name": string}}},
+                }},
             },
         },
         "Round": {

@@ -12,3 +12,4 @@
 /* 文字排版：成绩详情记录头与补测说明完整展示。 */
 .detail-record, .detail-record view, .retest-card-reason, .retest-card-attempts { line-height: 1.55; overflow-wrap: break-word; word-break: break-word; }
 .retest-card-main { flex: 1; }
+.retest-card--pressed { opacity: .86; }

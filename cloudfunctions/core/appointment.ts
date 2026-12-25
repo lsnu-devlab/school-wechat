@@ -69,6 +69,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
         'slotId' in input ? input.slotId : null,
         'expectedVersion' in input ? input.expectedVersion : null,
         'itemCodes' in input ? input.itemCodes : null,
+        'retestReportId' in input ? input.retestReportId : null,
       ])
       return store.transaction(async tx => {
         await tx.lockRequest(actor.accountId, action, input.requestId)
@@ -86,6 +87,10 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
         if (command.action === 'createBooking') {
           const targetId = command.input.slotId
           const initial = await session(tx, targetId)
+          const retestReportId = command.input.retestReportId
+          // 补考只在专门的补测场次开放；补测场次也必须从成绩页补考入口带原成绩来预约（其他时段不开放补考选项）。
+          if (initial.isRetest && !retestReportId) throw new BusinessError('INVALID_ARGUMENT', '补考仅限补测场次，请从成绩页的补考入口预约')
+          if (!initial.isRetest && retestReportId) throw new BusinessError('INVALID_ARGUMENT', '该场次不是补测场次，不能按补考预约')
           const preActive = await tx.findActiveBookings(actor.studentId, initial.roundId)
           await tx.lockSessions([...new Set([targetId, ...preActive.map(b => b.sessionId)])].sort())
           for (const b of preActive) if (b.status === 'reserved') await tx.expireBooking(b.id)
@@ -97,23 +102,45 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
           const usage = await tx.getSessionItemUsage(target.id)
           const projectMode = usage.length > 0
           let backfillAt: number | undefined
-          if (!projectMode) {
-            // 旧整场场次：沿用「每轮一条有效预约」。
+          if (target.isRetest) {
+            // 补测预约：挂原成绩轮次，不限次数、不按成绩卡资格；可与原预约共存（同一时段仍唯一），沿用项目名额规则。
+            const report = retestReportId ? await tx.getRetestReport(actor.studentId, retestReportId) : null
+            if (!report || !report.roundId) throw new BusinessError('INVALID_ARGUMENT', '原成绩不存在或尚未发布，请返回成绩页刷新后重试')
+            if (report.source === 'exempt') throw new BusinessError('EXEMPT_STATE_CONFLICT', '免测成绩不参加补考')
+            if (target.roundId !== report.roundId) throw new BusinessError('SESSION_UNAVAILABLE', '该场次不属于原成绩所在轮次，请选择本轮补测场次')
+            if (!projectMode) throw new BusinessError('SESSION_UNAVAILABLE', '补测场次按项目预约，请稍后重试')
+            const codes = command.input.itemCodes
+            if (!codes || !codes.length) throw new BusinessError('INVALID_ARGUMENT', '请选择预约项目')
+            if (active.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
+            const sex = await tx.studentSex(actor.studentId)
+            if (sex !== 'male' && sex !== 'female') throw new BusinessError('INVALID_ARGUMENT', '学生档案缺少性别信息，请联系管理员')
+            const offered = new Set(usage.map(item => item.itemCode))
+            for (const code of codes) {
+              if (!findBookingProject(code)) throw new BusinessError('INVALID_ARGUMENT', '未知的预约项目')
+              if (!projectAppliesTo(code, sex)) throw new BusinessError('INVALID_ARGUMENT', '所选项目不面向你的性别开放')
+              if (!offered.has(code)) throw new BusinessError('INVALID_ARGUMENT', '该场次未开放所选项目')
+            }
+            backfillAt = projectAvailable(target, now, codes, usage)
+          } else if (!projectMode) {
+            // 旧整场场次：沿用「每轮一条有效预约」。补测预约（#76）与普通预约可共存，不计入这里的重复判断。
             if (command.input.itemCodes !== undefined) throw new BusinessError('INVALID_ARGUMENT', '该场次不按项目预约，请重新选择')
-            if (active.length) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有有效预约，请改约')
+            const normalActive = active.filter(b => !b.retestReportId)
+            if (normalActive.length) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有有效预约，请改约')
             backfillAt = await available(tx, target, now)
           } else {
             const codes = command.input.itemCodes
             if (!codes || !codes.length) throw new BusinessError('INVALID_ARGUMENT', '请选择预约项目')
+            // 补测预约与普通预约可共存：普通预约的同轮同项目/旧整场互斥只看普通预约。
+            const normalActive = active.filter(b => !b.retestReportId)
             const bookedCodes = new Set<string>()
             let legacyActive = false
-            for (const b of active) {
+            for (const b of normalActive) {
               const owned = await tx.getBookingItemCodes(b.id)
               if (!owned.length) legacyActive = true
               for (const code of owned) bookedCodes.add(code)
             }
             if (legacyActive) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有整场预约，请先取消或改约')
-            if (active.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
+            if (normalActive.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
             const sex = await tx.studentSex(actor.studentId)
             if (sex !== 'male' && sex !== 'female') throw new BusinessError('INVALID_ARGUMENT', '学生档案缺少性别信息，请联系管理员')
             const offered = new Set(usage.map(item => item.itemCode))
@@ -133,6 +160,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
             sessionId: target.id, status: 'reserved', credentialHash: issued.hash,
             version: 1, createdAt: now, updatedAt: now,
             ...(backfillAt !== undefined ? { backfillAt } : {}),
+            ...(target.isRetest && retestReportId ? { retestReportId } : {}),
             ...(issued.encrypted ? { credentialCiphertext: issued.encrypted } : {}),
           }
           await tx.insertBooking(booking)
@@ -167,6 +195,9 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
             } else {
               const target = await session(tx, targetId)
               await tx.assertEligible(actor.studentId, target.id)
+              // 补测预约不支持改约（补测只从成绩页补考入口按原成绩预约）；普通预约也不能改到补测场次。
+              if (booking.retestReportId) throw new BusinessError('BOOKING_STATE_CONFLICT', '补测预约不支持改约，请取消后重新预约')
+              if (target.isRetest) throw new BusinessError('SESSION_UNAVAILABLE', '补测场次仅从成绩页补考入口预约')
               if (target.id === original.id || target.roundId !== booking.roundId) throw new BusinessError('SESSION_UNAVAILABLE', '请选择本轮其他场次')
               if (await tx.hasApprovedExemption(actor.studentId, target.roundId)) throw new BusinessError('EXEMPT_STATE_CONFLICT', '本轮已通过免测，无需预约')
               const itemCodes = await tx.getBookingItemCodes(booking.id)

@@ -99,3 +99,28 @@ linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；�
 - `checkin/addCheckinException({bookingId,reason})` / `checkin/getCheckinExceptionPage({page,pageSize,sessionId?})`（`admin` 组也可调用）：迁移 `0026_checkin_exceptions.sql`，只追加记录，不改变签到状态；签到员按负责校区限制，学院禁止；登记写 `admin_events('checkin_exception')`。
 - 小程序签到页展示 `booking.items`、支持登记异常（不改状态）并回读异常列表；`tests/project-checkin-page.cjs` 覆盖。
 - 迁移 `0026_checkin_exceptions.sql` 先于函数发布；本次未部署云端。
+
+
+## 补考全链路（#76）
+
+完整规则、数据模型、接口与测试见 [retest.md](retest.md)。要点：
+
+- 学院口径：所有人都有补考机会（不按分数卡资格）；补考只在专门补测时段/补测场次开放；可报场次里开启的全部性别适用项目；不限次数；补测场次挂原成绩轮次；与原预约可共存；补测预约不可改约（取消后重约）。
+- 迁移 `0027_retest.sql`：`sessions.is_retest`、`bookings.retest_report_id`、`result_batches.kind` 扩为 `('import','exempt','retest')`、`report_revisions.source`（`'revise'|'retest'`）。先迁移再发布函数。
+- `FitnessReport.retest` 五态（`eligible`/`pending`/`no_session`/`closed`/`ineligible`）由后端 `backend/retest.ts` 按报告轮次实时下发到 `fitness/getReport(s)` 与 `fitness/getReportPage`；不返回次数；`pending` 带 `pendingBookingId`。
+- `SessionInput.isRetest`（`saveSession` 校验：须项目模式；已有预约场次不能改标记）；`AdminSession.isRetest`、`TestSlot.isRetest`、`Booking.retest` 下发。`getSlots` 排除补测场次；`getSlotBrowser` 不传 `retestReportId` 只返回普通场次、传则只返回原成绩轮次的补测场次。
+- `appointment/createBooking` 新增 `retestReportId`：补测场次必填并校验归属/已发布/非免测/轮次；普通场次不可传；补测预约不与普通预约争「同轮同项目」唯一（仅同场次唯一），占项目名额（`ITEM_FULL`），可取消释放；`rescheduleBooking` 对补测预约返回 `BOOKING_STATE_CONFLICT`，普通改补测返回 `SESSION_UNAVAILABLE`。
+- 成绩导入 `ImportMeta.kind='retest'`：预览校验该轮次有已发布原成绩；`setPublished` 发布补测批次时 `coverWithRetest` 逐项覆盖同一学生同轮次最近已发布原成绩（重算总分/等级），自动写 `report_revisions(source='retest', reason='补测覆盖（批次名）', before/after, actor, occurred_at)`，删除补测临时报告；补测批次不可撤回。覆盖记录与修订历史可在 `getRetestCoveragePage` / `getReportRevisions` 查看（前后值、操作人、时间、原因）。
+- `admin/getRetestCoveragePage({page,pageSize,date?,project?,search?,college?})`：分页 + 真实数据筛选项（覆盖日期、变更项目）；学校看全部，学院需 `reports.view` 且固定本院。
+- 电脑端：`Sessions.vue`「补测场次」开关与列表「补测」标签；`ImportResults.vue` 成绩类型（普通/补测）；`BatchManager.vue` 补测批次标签与不可撤回提示；新增「成绩覆盖记录」页（`RetestCoverage.vue`）支持按日期/项目/关键词筛选查看前后值。
+- 测试：`cloudfunctions/tests/retest.test.cjs`（5 个 PGlite 集成用例覆盖场次标记、资格五态、预约校验/共存/不限次数/名额/改约、导入覆盖与覆盖记录/学院范围）、`tests/retest-entry.cjs`（确认页提交 `retestReportId` 与详情页补测标识）；OpenAPI 已同步。
+- 迁移 `0027_retest.sql` 先于函数发布；本次未部署云端。
+
+### 补考前端准备（PR #71 遗留，已包含在 #76）
+
+- 已补的前端项（PR #71 遗留）：
+  - 消息里 `destination.action='rebook'` 的「重新预约」同时清 `bookingToChange` 与 `retestReportId`；预约详情底部 `nextStep`（取消后的「重新预约」/「查看体测成绩」）清 `retestReportId`，重新预约同时清 `bookingToChange`，避免误入补测/改约模式。
+  - 成绩页/详情页的补考卡片 `aria-role` 与 `hover-class` 仅在 `retestEntry.url` 存在时给出（`ineligible`/`no_session` 等不可点说明不再挂按钮语义）；`hover-class` 仅在可点击时生效。
+  - `getRetestEntry` 对不认识的 `status` 按隐藏兜底（不显示空白/不可点的卡片），旧字段缺失与 `closed` 行为不变。
+  - 本地演示状态机从 `cloudfunctions/tests/support/web-server.cjs` 抽到 `cloudfunctions/tests/support/local-retest.cjs`（只在 `SPORTS_LOCAL_DEV=1` 启用），新增 `cloudfunctions/tests/local-retest-preview.test.cjs` 覆盖选择→预约→待补测→取消回可预约、退出补测/普通预约/多令牌隔离、单态与 rotate 五态、reset 与 `enabled=false`。
+- 口径确认与实现细节见 [retest.md](retest.md)。

@@ -35,7 +35,7 @@ export interface ServiceContracts {
   checkin: Pick<Methods<AdminService>, 'findCredential' | 'changeBooking'>
 }
 export type AppointmentCommand =
-  | { action: 'createBooking'; input: { slotId: string; requestId: string; itemCodes?: string[] } }
+  | { action: 'createBooking'; input: { slotId: string; requestId: string; itemCodes?: string[]; retestReportId?: string } }
   | { action: 'cancelBooking' | 'abandonBooking'; input: {
       bookingId: string; requestId: string; expectedVersion?: number
     } }
