@@ -26,6 +26,7 @@ import type {Actor} from './models'
 import {randomUUID} from 'node:crypto'
 import {sessionEligibility} from './colleges'
 import {createSlotBrowser} from './slot-browser'
+import {attachRetest} from './retest'
 import { envelope, object, uuid, academicYear, bad } from './validation'
 import { studentId, booking, bookingSelect, activeBookingFilter, slot, sessionSelect, report, reportSelect } from './models'
 import type { AuthProvider } from '../../shared/platform-auth'
@@ -126,7 +127,8 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
               data=await read(pool,async c=>{
                 const sexRow=(await c.query('SELECT sex FROM fitness.students WHERE id=$1',[person])).rows[0]
                 const sex=sexRow&&(sexRow.sex==='male'||sexRow.sex==='female')?sexRow.sex as 'male'|'female':null
-                const rows=(await c.query(sessionSelect+(id?' WHERE s.id=$1 AND '+sessionEligibility('$2'):" WHERE s.end_at >= (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai') AND "+sessionEligibility('$1')+' ORDER BY s.start_at'),id?[id,person]:[person])).rows
+                // 普通可预约列表不包含补测场次（补考只从成绩页补考入口进入）；单场详情仍可按 id 读取（确认页用它加载）。
+                const rows=(await c.query(sessionSelect+(id?' WHERE s.id=$1 AND '+sessionEligibility('$2'):" WHERE s.end_at >= (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai') AND "+sessionEligibility('$1')+' AND NOT s.is_retest ORDER BY s.start_at'),id?[id,person]:[person])).rows
                 const now=await dbNow(c),result=rows.map(x=>slot(x,now,sex))
                 if(id&&!result.length)throw new BusinessError('NOT_FOUND','场次不存在')
                 return id?result[0]:result
@@ -165,7 +167,7 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
               data=await read(pool,async c=>{
                 const s=(await c.query(sessionSelect+' WHERE s.id=$1',[result.booking.sessionId])).rows[0],b=result.booking
                 const items=(await c.query("SELECT bi.item_code AS code,bp.name,bp.category FROM fitness.booking_items bi JOIN fitness.booking_projects bp ON bp.code=bi.item_code WHERE bi.booking_id=$1 ORDER BY bp.sort_order",[b.id])).rows
-                const dto=booking({...s,id:b.id,status:b.status,session_id:b.sessionId,credential_ciphertext:null,backfill_at:b.backfillAt,cancel_reason:b.cancelReason,booking_items:items},
+                const dto=booking({...s,id:b.id,status:b.status,session_id:b.sessionId,credential_ciphertext:null,backfill_at:b.backfillAt,cancel_reason:b.cancelReason,retest_report_id:b.retestReportId,booking_items:items},
                   b.updatedAt,crypto.open)
                 dto.credential=b.status==='reserved'?(result.credential||''):''
                 return dto
@@ -188,7 +190,9 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
               const result=[]
               for(const row of rows)result.push(await report(c,row,items.filter(item=>item.report_id===row.id)))
               if(id&&!result.length)throw new BusinessError('NOT_FOUND','成绩不存在或尚未发布')
-              return id?result[0]:result
+              // 补考资格（#76）由后端按本轮补测场次与有效补测预约权威下发，前端只翻译五态。
+              const withRetest=await attachRetest(c,person,rows,result)
+              return id?withRetest[0]:withRetest
             })
           }else bad('未知云函数')
         }

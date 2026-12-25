@@ -22,6 +22,7 @@ import Results from '../views/Results.vue'
 import ImportResults from '../views/ImportResults.vue'
 import CollegeReports from '../views/StudentScores.vue'
 import CollegeStatistics from '../views/CollegeStatistics.vue'
+import RetestCoverage from '../views/RetestCoverage.vue'
 import Colleges from '../views/Colleges.vue'
 import {defineAsyncComponent} from 'vue'
 const Statistics=defineAsyncComponent(()=>import('../views/ReportsWorkspace.vue'))
@@ -38,6 +39,7 @@ export const pages = [
   {id:'feedback',title:'学生反馈',icon:ViewListIcon,component:Feedback,cacheName:'FeedbackPage'},
   {id:'notifications',title:'消息中心',icon:ViewListIcon,component:Notifications,cacheName:'NotificationsPage'},
   {id:'statistics',title:'体测统计',icon:ChartBarIcon,component:Statistics,cacheName:'StatisticsPage'},
+  {id:'retest-coverage',title:'成绩覆盖记录',icon:ChartBarIcon,component:RetestCoverage,cacheName:'RetestCoveragePage'},
   {id:'colleges',title:'学院管理',icon:UserIcon,component:Colleges,cacheName:'CollegesPage'},
   {id:'college-reports',title:'本院体测成绩',icon:ChartBarIcon,component:CollegeReports,cacheName:'StudentScoresPage'},
   {id:'accounts',title:'账号管理',icon:UserIcon,component:Accounts,cacheName:'AccountsPage'},
@@ -97,7 +99,7 @@ export function canOpenPage(id:PageId,access:AccessContext|null):boolean {
   if(['accounts','ai-settings','access-logs','automation'].includes(id))return false
   if(access?.level==='school')return id!=='college-statistics'&&id!=='college-reports'
   if(access?.level!=='college')return false
-  return id==='health-alerts'||(id==='health-archives'&&access.permissions.includes('reports.view'))||id==='exemptions'||id==='notifications'||id==='overview'||(id==='students'&&access.permissions.includes('students.view'))||(id==='bookings'&&access.permissions.includes('students.view'))||(['college-reports','college-statistics'].includes(id)&&access.permissions.includes('reports.view'))
+  return id==='health-alerts'||(id==='health-archives'&&access.permissions.includes('reports.view'))||id==='exemptions'||id==='notifications'||id==='overview'||(id==='students'&&access.permissions.includes('students.view'))||(id==='bookings'&&access.permissions.includes('students.view'))||(['college-reports','college-statistics','retest-coverage'].includes(id)&&access.permissions.includes('reports.view'))
 }
 export function isPageId(value: unknown): value is PageId {
   return pages.some((page) => page.id === value)

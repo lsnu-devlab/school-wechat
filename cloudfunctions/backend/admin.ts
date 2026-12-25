@@ -21,6 +21,7 @@ import {createColleges} from './colleges'
 import {statistics} from './statistics'
 import {testModelConnection} from './model-connection'
 import {getAiSettings,saveAiSettings} from './advice-settings'
+import {retestCoveragePage} from './retest-coverage'
 export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
   const colleges=createColleges(pool)
   const studentClasses=createStudentClasses(pool)
@@ -78,6 +79,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
         await c.query('INSERT INTO fitness.admin_events(id,actor_id,action,target_id) VALUES($1,$2,$3,$2)',[randomUUID(),actor.accountId,'college_bookings_read'])
         return result
       })
+      // 成绩覆盖记录：学校管理员看全部；有 reports.view 的学院只看本院学生的覆盖记录。
+      if(actor.access?.level==='college'&&action==='getRetestCoveragePage'){const college=requireCollege(actor,'reports.view');return retestCoveragePage(pool,args[0],college)}
       if(['getSessions','getSession','getBookings','getBookingPage','findCredential','changeBooking','addCheckinException','getCheckinExceptionPage'].includes(action))checkinStaff(actor)
       else administrator(actor)
       switch(action){
@@ -124,10 +127,11 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           const filter=" FROM fitness.result_batches b WHERE ($1='' OR position(lower($1) in lower(b.name||' '||b.academic_year_start::text||'—'||(b.academic_year_start+1)::text))>0) AND ($2::boolean IS NULL OR b.published=$2)"
           const total=Number((await c.query('SELECT count(*) AS n'+filter,[search,state])).rows[0].n)
           const rows=(await c.query('SELECT b.*,b.test_date::text AS day,(SELECT count(*) FROM fitness.fitness_reports f WHERE f.batch_id=b.id) AS record_count'+filter+' ORDER BY b.test_date DESC,b.id LIMIT $3 OFFSET $4',[search,state,pageSize,(page-1)*pageSize])).rows
-          return {items:rows.map(r=>({id:r.id,name:r.name,academicYear:String(r.academic_year_start)+'—'+(Number(r.academic_year_start)+1),date:r.day,published:r.published,version:r.version,recordCount:Number(r.record_count),records:[]})),total,page,pageSize}
+          return {items:rows.map(r=>({id:r.id,name:r.name,academicYear:String(r.academic_year_start)+'—'+(Number(r.academic_year_start)+1),date:r.day,published:r.published,version:r.version,recordCount:Number(r.record_count),records:[],...(r.kind&&r.kind!=='import'?{kind:r.kind}:{})})),total,page,pageSize}
         })
         case 'reviseReport':return transaction(pool,c=>reviseReport(c,actor.accountId,args[0]))
         case 'getReportRevisions':return read(pool,c=>getReportRevisions(c,uuid(args[0])))
+        case 'getRetestCoveragePage':return retestCoveragePage(pool,args[0])
         case 'cleanupExpired':return transaction(pool,async c=>{
           const result=await cleanupExpired(c,args[0])
           await c.query('INSERT INTO fitness.admin_events(id,actor_id,action,target_id) VALUES($1,$2,$3,$2)',[randomUUID(),actor.accountId,'cleanup_expired'])
@@ -193,6 +197,10 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           const capacity=projectMode?itemCapacity:integer(input.capacity,1,1000)
           const state=String(input.state)
           if(!['open','paused','closed'].includes(state))bad('场次状态无效')
+          // 补测场次（#76）：只在专门补测时段开放，须按项目设置名额。
+          if(input.isRetest!==undefined&&typeof input.isRetest!=='boolean')bad('补测标记无效')
+          const isRetest=input.isRetest===true
+          if(isRetest&&!projectMode)bad('补测场次须按项目设置名额')
           const id=args[1]?uuid(args[1]):randomUUID()
           let roundId:string
           let wasProject=false
@@ -205,6 +213,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             const savedUsage=(await c.query('SELECT item_code,occupied_count FROM fitness.session_item_attendance WHERE session_id=$1',[id])).rows
             wasProject=savedItems.length>0
             if(Number(count.total)&&(Date.parse(String(original.start_at))!==start||Date.parse(String(original.end_at))!==end||original.location!==location))throw new BusinessError('CONFLICT','已有预约，不能修改日期、时段或地点')
+            if(Boolean(original.is_retest)!==isRetest&&Number(count.total)>0)throw new BusinessError('CONFLICT','已有预约的场次不能更改补测标记，请新建场次')
             const savedColleges=(await c.query('SELECT college_id FROM fitness.session_colleges WHERE session_id=$1 ORDER BY college_id',[id])).rows.map(r=>r.college_id)
             if(Number(count.occupied)&&(JSON.stringify(savedColleges)!==JSON.stringify(collegeIds)||JSON.stringify([...(original.college_years as number[])].sort())!==JSON.stringify(collegeYears)))throw new BusinessError('CONFLICT','已有学生预约，不能修改学院或年级范围，请新建场次')
             if(Number(count.occupied)&&String(original.campus||'')!==campus)throw new BusinessError('CONFLICT','已有学生预约，不能修改校区，请新建场次')
@@ -220,8 +229,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             }else if(capacity<Number(count.occupied))throw new BusinessError('CONFLICT','容量不能低于占用人数')
             roundId=String(original.round_id)
             if(input.roundId&&input.roundId!==roundId)bad('不能更换场次轮次')
-            await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,campus=$10,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
-              [id,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus])
+            await c.query('UPDATE fitness.sessions SET title=$2,location=$3,start_at=$4,end_at=$5,booking_deadline=$6,cancel_until=$9,capacity=$7,state=$8,campus=$10,is_retest=$11,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
+              [id,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus,isRetest])
           }else{
             if(input.roundId)roundId=uuid(input.roundId)
             else{
@@ -229,8 +238,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
               if(rounds.length!==1)bad('请先创建轮次，并明确指定场次所属轮次')
               roundId=String(rounds[0].id)
             }
-            await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state,campus) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9,$11)',
-              [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus])
+            await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state,campus,is_retest) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9,$11,$12)',
+              [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus,isRetest])
           }
           await c.query('UPDATE fitness.sessions SET college_years=$2,booking_open_at=$3 WHERE id=$1',[id,collegeYears,bookingOpenAt===null?null:new Date(bookingOpenAt)])
           await c.query('DELETE FROM fitness.session_colleges WHERE session_id=$1',[id])

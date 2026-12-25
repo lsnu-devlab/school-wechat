@@ -8,3 +8,5 @@
 .detail-item:last-child { border-bottom: 0; }
 .detail-item-name { font-weight: 500; color: #203b36; }
 .detail-item-venue { color: #6b7e76; font-size: 25rpx; }
+
+.retest-booking { border-left: 8rpx solid #e37318; }

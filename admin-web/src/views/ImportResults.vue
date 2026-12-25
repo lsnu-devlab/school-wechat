@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { onActivated, onDeactivated } from 'vue'
 onDeactivated(() => {
   detail.value = false
@@ -29,6 +29,8 @@ const meta = reactive({
     name: '',
     academicYear: '',
     date: toDateKey(Date.now()),
+    // 成绩类型：import 普通成绩；retest 补测成绩（发布时覆盖同学生同轮次原成绩并写修订历史）。
+    kind: 'import' as 'import' | 'retest',
   }),
   csv = ref(''),
   filename = ref(''),
@@ -62,7 +64,7 @@ const columns = [
   { colKey: 'actions', title: '核对', width: 110 },
 ]
 watch(
-  () => [meta.name, meta.academicYear, meta.date, meta.roundId],
+  () => [meta.name, meta.academicYear, meta.date, meta.roundId, meta.kind],
   () => {
     preview.value = null
     imported.value = ''
@@ -169,6 +171,7 @@ async function confirm() {
             ><t-form-item label="测试日期" required-mark
               ><t-date-picker v-model="meta.date" :disabled="busy"
             /></t-form-item></div
+        ><t-form-item label="成绩类型"><div class="kind-switch"><t-switch v-model="meta.kind" :custom-value="['import', 'retest']" :disabled="busy" /><span class="muted">{{ meta.kind === 'retest' ? '补测成绩：发布时逐项覆盖同一学生同轮次的原成绩并自动写覆盖记录；仅作补测成绩，不单独作为新成绩出现。' : '普通成绩：导入后新增一个成绩批次。' }}</span></div></t-form-item
         ></t-form>
         <div class="step-label" style="margin-top: 14px">
           <span>2</span>上传并校验成绩
@@ -314,4 +317,5 @@ async function confirm() {
   border-radius: 8px;
   margin-top: 20px;
 }
-</style>
+.kind-switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.kind-switch .muted { color: var(--td-text-color-secondary); font-size: 13px; }</style>

@@ -14,14 +14,15 @@ const {createCrypto,hash} = require('../../dist/.build/cloudfunctions/backend/cr
 const {createAuthProvider}=require('./auth-provider.cjs')
 const {campusOfCollege}=require('../../dist/.build/shared/campus')
 const {evaluateReport} = require('../../../miniprogram/domain/scoring.ts')
+const {createLocalRetestPreview}=require('./local-retest.cjs')
 const key = 'cd'.repeat(32), crypto = createCrypto(key)
 let db,backend
 const localDevelopment=process.env.SPORTS_LOCAL_DEV==='1'
-// 仅本地演示：按登录令牌记录“选了哪份补测报告→约了哪张单”，模拟 #52 预约后的状态回写。
-const localRetestState=new Map()
+// 仅本地演示：按登录令牌记录“选了哪份补测报告→约了哪张单”，模拟 #52 预约后的状态回写。状态机见 local-retest.cjs。
+const withLocalRetest=createLocalRetestPreview({enabled:localDevelopment,forcedState:process.env.SPORTS_RETEST_STATE||'eligible'})
 async function reset(){
   if(db)await db.close()
-  localRetestState.clear()
+  withLocalRetest.reset()
   db = new PGlite()
   // 两种本地启动模式共用完整迁移链，避免前端可见的新功能缺少表。
   const migrationDirectory=path.resolve(__dirname,'../../../database/migrations')
@@ -79,71 +80,6 @@ async function reset(){
   if(localDevelopment)await require('../../../tests/fixtures/local-development.cjs').seedLocalAccounts(db,provider,studentIds,await fixture.getStudents(),admin)
   if(localDevelopment&&process.env.SPORTS_RESTORE_PREVIEW==='1')await require('../../../tests/fixtures/restore-local-preview.cjs').restore(db,provider)
   if(localDevelopment)await db.query("UPDATE fitness.accounts SET disabled=true WHERE subject NOT IN ('super','admin','college') AND id IN (SELECT account_id FROM fitness.admin_roles WHERE role IN ('administrator','college_administrator','super_administrator'))")
-}
-// 仅本地开发：模拟 issue #52 尚未上线时后端随成绩下发的补考资格。
-// 正式云环境和回归测试都不走这里；真实字段上线后删掉这个包装即可，页面代码不用动。
-const retestStates=['eligible','pending','ineligible','no_session','closed']
-// 默认给最直观的「可预约」状态；设 SPORTS_RETEST_STATE=pending 等可切状态，=rotate 时按报告 id 分配五态。
-const forcedRetestState=process.env.SPORTS_RETEST_STATE||'eligible'
-function localRetest(status){
-  const base={status,reasonText:'',attemptsUsed:0,attemptsLimit:2}
-  if(status==='eligible')return {...base,reasonText:'本次体测可申请补测，请在截止前预约'}
-  if(status==='pending')return {...base,reasonText:'已预约补测，请按预约时间到场',attemptsUsed:1}
-  if(status==='ineligible')return {...base,reasonText:'当前成绩不符合补测条件'}
-  if(status==='no_session')return {...base,reasonText:'暂无可预约的补测场次，请稍后再看'}
-  return {...base,reasonText:'补测入口已关闭'}
-}
-function withLocalRetest(group,event,payload){
-  if(!localDevelopment)return payload
-  const token=String(event&&event.accessToken||'')
-  // 演示态只跟踪同一登录令牌的请求；正式后端必须按学生身份查数据库，不能依赖内存状态。
-  const stateOf=()=>{
-    if(!localRetestState.has(token))localRetestState.set(token,{selectedReportId:'',pendingReportId:'',pendingBookingId:''})
-    return localRetestState.get(token)
-  }
-  if(group==='appointment'&&payload&&payload.success!==false&&payload.data){
-    const action=event&&event.action
-    if(action==='getSlotBrowser'){
-      const query=(event.args&&event.args[0])||{}
-      if(query.retestReportId)stateOf().selectedReportId=String(query.retestReportId)
-      else if(localRetestState.has(token))stateOf().selectedReportId=''
-      return payload
-    }
-    if(action==='createBooking'){
-      const state=localRetestState.get(token)
-      if(state&&state.selectedReportId){
-        state.pendingReportId=state.selectedReportId
-        state.pendingBookingId=String(payload.data.id||'')
-        state.selectedReportId=''
-      }
-      return payload
-    }
-    if(['cancelBooking','abandonBooking'].includes(action)){
-      const state=localRetestState.get(token)
-      if(state&&state.pendingBookingId&&state.pendingBookingId===String(payload.data.id||'')){
-        state.pendingReportId=''
-        state.pendingBookingId=''
-      }
-    }
-    return payload
-  }
-  if(group!=='fitness'||!['getReport','getReportPage','getReports'].includes(event&&event.action))return payload
-  if(!payload||payload.success===false||!payload.data)return payload
-  const state=localRetestState.get(token)
-  const decorate=row=>{
-    // 本地预约成功后模拟 #52：同一份报告变成 pending，已用 1 次，并指向真实预约单。
-    if(state&&state.pendingBookingId&&state.pendingReportId===String(row.id||'')){
-      return {...row,retest:{...localRetest('pending'),status:'pending',pendingBookingId:state.pendingBookingId}}
-    }
-    const seed=String(row.id||'').split('').reduce((sum,ch)=>sum+ch.charCodeAt(0),0)
-    const status=retestStates.includes(forcedRetestState)?forcedRetestState:retestStates[seed%retestStates.length]
-    return {...row,retest:localRetest(status)}
-  }
-  const data=payload.data
-  if(Array.isArray(data))return {...payload,data:data.map(decorate)}
-  // getReport 也有 items，但那是测试项目；只有分页接口的 items 才是成绩记录。
-  if(event.action!=='getReport'&&Array.isArray(data.items))return {...payload,data:{...data,items:data.items.map(decorate)}}
-  return {...payload,data:decorate(data)}
 }
 const server=http.createServer(async(req,res)=>{
   const origin=req.headers.origin

@@ -15,3 +15,5 @@ page { --td-picker-bg-color: #f3f5f6; --td-picker-item-font-size: 32rpx; --td-pi
 
 .entries { margin: 24rpx; display: flex; gap: 16rpx; }
 .entry { flex: 1; min-width: 0; background: #e7f2ed; border-radius: 16rpx; padding: 12rpx 0; }
+
+.retest-card--pressed { opacity: .86; }

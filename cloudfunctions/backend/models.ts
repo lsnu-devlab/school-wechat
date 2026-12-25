@@ -57,7 +57,7 @@ export function adminSession(row: Row): AdminSession {
     bookingDeadline:new Date(millis(row.booking_deadline)+8*3600000).toISOString().slice(0,16),
     checkInDeadline:new Date(checkInDeadline(millis(row.start_at),millis(row.end_at))+8*3600000).toISOString().slice(0,16),
     booked:Number(row.occupied_count),checkedIn:Number(row.checked_in_count),entered:0,completed:0,
-    ...(items.length?{items}:{})}
+    ...(items.length?{items}:{}),...(row.is_retest?{isRetest:true}:{})}
 }
 export function slot(row: Row, now: number, sex?: 'male' | 'female' | null): TestSlot {
   const notOpen=!!row.booking_open_at&&now<millis(row.booking_open_at)
@@ -80,7 +80,7 @@ export function slot(row: Row, now: number, sex?: 'male' | 'female' | null): Tes
     cancelUntil:new Date(millis(row.cancel_until)).toISOString(),remaining: status==='closed'&&pastDeadline?0:remaining,
     capacity,status,backfill,statusText:notOpen?'预约尚未开放':{closed:'预约已截止',paused:'暂停预约',full:'已约满',open:backfill?'可补位':'可预约'}[status],
     bookingDeadline:new Date(millis(row.booking_deadline)).toISOString(),checkInDeadline:new Date(checkInDeadline(start,end,backfill?now:undefined)).toISOString(),
-    ...(projectMode?{items}:{})}
+    ...(projectMode?{items}:{}),...(row.is_retest?{isRetest:true}:{})}
 }
 export function bookingItems(value: unknown): {code:string;name:string;category:'indoor'|'outdoor'}[] {
   let list: unknown[] = []
@@ -90,6 +90,7 @@ export function bookingItems(value: unknown): {code:string;name:string;category:
     category: String(x.category) === 'outdoor' ? 'outdoor' as const : 'indoor' as const }))
 }
 export const bookingSelect = `SELECT b.*,s.start_at,s.end_at,s.cancel_until,s.location,s.campus AS campus,r.name AS round_name,
+  (SELECT rb.retest_report_id FROM fitness.bookings rb WHERE rb.id=b.id) AS retest_report_id,
   CASE WHEN b.status='cancelled' THEN (SELECT e.details->>'message' FROM fitness.booking_events e WHERE e.booking_id=b.id AND e.action='cancel' AND e.details->>'reason'='emergency' LIMIT 1) END AS emergency_reason,
   coalesce((SELECT jsonb_agg(jsonb_build_object('code',bi.item_code,'name',bp.name,'category',bp.category) ORDER BY bp.sort_order) FROM fitness.booking_items bi JOIN fitness.booking_projects bp ON bp.code=bi.item_code WHERE bi.booking_id=b.id),'[]'::jsonb) AS booking_items,
   (SELECT count(*) FROM fitness.bookings c WHERE c.student_id=b.student_id AND c.round_id=b.round_id AND c.cancel_reason='student') AS cancel_count
@@ -110,10 +111,11 @@ export function booking(row: Row, now: number, decrypt: (value:string)=>string):
     ...(row.emergency_reason?{emergencyReason:String(row.emergency_reason)}:{}),
     ...(timedOut?{cancelReason:'timeout' as const}:{}),
     ...(remaining!==undefined?{cancelRemaining:remaining}:{}),
+    ...(row.retest_report_id?{retest:true}:{}),
     startAt:new Date(start).toISOString(),checkInDeadline:new Date(deadline).toISOString(),
     credential:reserved && row.credential_ciphertext ? decrypt(String(row.credential_ciphertext)) : '',
-    notice:timedOut?'':reserved?'请在签到截止前向现场教师出示预约码。':'请以当前预约状态为准',
-    actions:{cancel:reserved&&before&&remaining!==0,reschedule:reserved&&before,abandon:reserved&&now>=start&&now<deadline}}
+    notice:timedOut?'':reserved?(row.retest_report_id?'补测预约请按预约时间到补测场次签到。':'请在签到截止前向现场教师出示预约码。'):'请以当前预约状态为准',
+    actions:{cancel:reserved&&before&&remaining!==0,reschedule:reserved&&before&&!row.retest_report_id,abandon:reserved&&now>=start&&now<deadline}}
 }
 export async function adminBooking(client: SqlClient, row: Row, decrypt?: (value: string) => string, personRow?: Row): Promise<AdminBooking> {
   const person=personRow||(await client.query('SELECT * FROM fitness.students WHERE id=$1',[row.student_id])).rows[0]
@@ -145,4 +147,4 @@ export async function report(client:SqlClient,row:Row,preloadedItems?:Row[]):Pro
     updatedAt:new Date(millis(row.updated_at)).toISOString(),sex:row.sex_snapshot as FitnessReport['sex'],
     collegeYear:Number(row.college_year_snapshot) as FitnessReport['collegeYear'],items}
 }
-export const reportSelect="SELECT f.*,b.name AS batch_name,b.academic_year_start,b.test_date::text AS test_date FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id"
+export const reportSelect="SELECT f.*,b.name AS batch_name,b.academic_year_start,b.test_date::text AS test_date,b.round_id AS batch_round_id,b.kind AS batch_kind FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id"

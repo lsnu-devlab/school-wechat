@@ -32,10 +32,13 @@ export function parseAppointmentCommand(value: unknown): AppointmentCommand {
   const requestId = identifier(input.requestId)
   switch (event.action) {
     case 'createBooking': {
-      keys(input, ['requestId', 'slotId', 'itemCodes'])
-      return input.itemCodes === undefined
-        ? { action: event.action, input: { requestId, slotId: identifier(input.slotId) } }
-        : { action: event.action, input: { requestId, slotId: identifier(input.slotId), itemCodes: projectCodes(input.itemCodes) } }
+      keys(input, ['requestId', 'slotId', 'itemCodes', 'retestReportId'])
+      return { action: event.action, input: {
+        requestId, slotId: identifier(input.slotId),
+        ...(input.itemCodes === undefined ? {} : { itemCodes: projectCodes(input.itemCodes) }),
+        // 补测预约必须带上被覆盖的原成绩（从成绩页补考入口带来的 retestReportId）；普通预约不传。
+        ...(input.retestReportId === undefined ? {} : { retestReportId: identifier(input.retestReportId) }),
+      } }
     }
     case 'cancelBooking':
     case 'abandonBooking':

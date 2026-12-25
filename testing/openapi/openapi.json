@@ -550,6 +550,10 @@
               "$ref": "#/components/schemas/SessionItemInput"
             },
             "description": "场次项目名额；不传或空数组表示旧整场场次"
+          },
+          "isRetest": {
+            "type": "boolean",
+            "description": "补测场次（#76）：仅专门补测时段开放补考预约，须按项目设置名额；其他场次不开放补考选项。已有预约的场次不能更改该标记"
           }
         }
       },
@@ -584,6 +588,10 @@
               "$ref": "#/components/schemas/AdminSessionItem"
             },
             "description": "已配置项目名额时的各项目容量与占用（只读视图）"
+          },
+          "isRetest": {
+            "type": "boolean",
+            "description": "补测场次标记（#76）"
           }
         }
       },
@@ -1306,6 +1314,11 @@
             "minItems": 1,
             "maxItems": 10,
             "description": "项目场次必填：本人所选项目（按性别过滤）；旧整场场次不传"
+          },
+          "retestReportId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "补测预约（#76）：补测场次必填，指向本人已发布的原成绩报告（成绩页补考入口带入）；普通场次不可传。补测预约不限次数、与原预约可共存，不支持改约"
           }
         }
       },
@@ -1478,6 +1491,36 @@
             "items": {
               "$ref": "#/components/schemas/TestItem"
             }
+          },
+          "retest": {
+            "$ref": "#/components/schemas/RetestEligibility"
+          }
+        }
+      },
+      "RetestEligibility": {
+        "type": "object",
+        "required": [
+          "status",
+          "reasonText"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "eligible",
+              "pending",
+              "no_session",
+              "closed",
+              "ineligible"
+            ],
+            "description": "补考资格五态（#76）：eligible 可预约；pending 待补测；no_session 暂无可约补测场次；closed 本轮补测已结束（隐藏入口）；ineligible 不参加补考（免测/未挂轮次）。不按成绩卡资格"
+          },
+          "reasonText": {
+            "type": "string"
+          },
+          "pendingBookingId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "pending 时对应的有效补测预约 id"
           }
         }
       },
@@ -1531,6 +1574,14 @@
           },
           "recordCount": {
             "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "import",
+              "exempt",
+              "retest"
+            ],
+            "description": "批次类型（#76）：retest=补测成绩，发布时覆盖同一学生同轮次原成绩并自动写修订历史，补测批次本身不进入学生成绩/统计"
           }
         }
       },
@@ -1584,6 +1635,13 @@
           "date": {
             "type": "string",
             "format": "date"
+          },
+          "kind": {
+            "enum": [
+              "import",
+              "retest"
+            ],
+            "description": "成绩类型（#76）：import 普通成绩（默认）；retest 补测成绩——预览时校验该轮次有已发布原成绩，发布时覆盖原成绩并写修订历史"
           }
         }
       },
@@ -1737,6 +1795,215 @@
           },
           "after": {
             "$ref": "#/components/schemas/FitnessReport"
+          },
+          "source": {
+            "enum": [
+              "revise",
+              "retest"
+            ],
+            "description": "修订来源（#76）：revise 人工修订；retest 补测成绩发布自动覆盖"
+          }
+        }
+      },
+      "RetestCoverageQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageQuery"
+          }
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "project": {
+            "type": "string"
+          },
+          "search": {
+            "type": "string"
+          },
+          "college": {
+            "type": "string"
+          }
+        }
+      },
+      "RetestCoverageChange": {
+        "type": "object",
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "beforeValue": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "afterValue": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "beforeScore": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "afterScore": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "beforeStatus": {
+            "type": "string"
+          },
+          "afterStatus": {
+            "type": "string"
+          }
+        }
+      },
+      "RetestCoverageRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "reportId",
+          "occurredAt",
+          "actor",
+          "reason",
+          "student",
+          "changed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reportId": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "batchName": {
+            "type": "string"
+          },
+          "student": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "studentNo": {
+                "type": "string"
+              },
+              "college": {
+                "type": "string"
+              },
+              "className": {
+                "type": "string"
+              }
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "testDate": {
+            "type": "string"
+          },
+          "totalBefore": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "totalAfter": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "gradeBefore": {
+            "type": "string"
+          },
+          "gradeAfter": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetestCoverageChange"
+            }
+          }
+        }
+      },
+      "RetestCoveragePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "filters"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetestCoverageRow"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -2755,7 +3022,7 @@
         "tags": [
           "管理端"
         ],
-        "summary": "管理端（31 个 action）",
+        "summary": "管理端（32 个 action）",
         "description": "场次、预约、学生、成绩导入发布、复核改分、免测审核、轮次\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "admin_dispatch",
         "security": [
@@ -2798,6 +3065,7 @@
                       "confirmImport",
                       "reviseReport",
                       "getReportRevisions",
+                      "getRetestCoveragePage",
                       "getRounds",
                       "createRound",
                       "cleanupExpired",
@@ -3281,7 +3549,7 @@
           },
           {
             "action": "getReportRevisions",
-            "summary": "某份成绩的复核历史",
+            "summary": "某份成绩的复核历史（含补测发布自动写入的 source=retest 覆盖修订）",
             "role": "admin",
             "args": [
               {
@@ -3298,6 +3566,26 @@
             },
             "sample": [
               "<reportId>"
+            ]
+          },
+          {
+            "action": "getRetestCoveragePage",
+            "summary": "成绩覆盖记录（#76）：补测成绩发布自动写入的修订分页，可按覆盖日期/变更项目/关键词筛选；学院账号固定本院",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/RetestCoverageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/RetestCoveragePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "project": "vital"
+              }
             ]
           },
           {
@@ -3793,7 +4081,7 @@
           },
           {
             "action": "getSlotBrowser",
-            "summary": "按日期浏览场次（学生端选场次用）",
+            "summary": "按日期浏览场次（学生端选场次用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）",
             "role": "student",
             "args": [
               {
@@ -3805,6 +4093,19 @@
                   },
                   "page": {
                     "type": "integer"
+                  },
+                  "period": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "am",
+                      "pm"
+                    ]
+                  },
+                  "retestReportId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "补考上下文（#76）：本人已发布原成绩 id，仅返回该轮次补测场次；普通预约/改约不传"
                   }
                 }
               }

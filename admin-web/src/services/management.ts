@@ -1,5 +1,5 @@
 import { callCloud } from './cloud-client'
-import type { AccountPage, ReportRevision, ReportRevisionInput, ManagementReadService, PageQuery, PageResult, CollegeReportRow, CollegeOverview } from '../../../shared/administration'
+import type { AccountPage, ReportRevision, ReportRevisionInput, ManagementReadService, PageQuery, PageResult, CollegeReportRow, CollegeOverview, RetestCoverageQuery, RetestCoveragePage } from '../../../shared/administration'
 import type { AccountAccessInput } from '../../../shared/access'
 import type {College} from '../../../shared/colleges'
 import type {StatisticsQuery,StatisticsResult,ProjectUsageQuery,ProjectUsageResult} from '../../../shared/statistics'
@@ -11,6 +11,7 @@ export const managementService = {
   getStudentClassPage:(query:PageQuery & {college?:string})=>callCloud<PageResult<{college:string;className:string;students:number}>>('admin','getStudentClassPage',[query]),
   getStatistics:(query:StatisticsQuery,exporting=false)=>callCloud<StatisticsResult>('admin',exporting?'exportStatistics':'getStatistics',[query]),
   getProjectUsage:(query:ProjectUsageQuery)=>callCloud<ProjectUsageResult>('admin','getProjectUsage',[query]),
+  getRetestCoveragePage:(query:RetestCoverageQuery)=>callCloud<RetestCoveragePage>('admin','getRetestCoveragePage',[query]),
   getColleges:()=>callCloud<College[]>('admin','getColleges'),
   saveCollege:(input:{id?:string;version?:number;name:string})=>callCloud<{id:string;name:string}>('admin','saveCollege',[input]),
   getCollegeClassPage:(query:PageQuery)=>callCloud<PageResult<{className:string;students:number}>>('admin','getCollegeClassPage',[query]),

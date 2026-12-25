@@ -67,6 +67,8 @@ function initial(): SessionInput {
 const form = reactive(initial())
 // 按项目预约：开启后为每个项目分别填写名额，总容量由各项目名额自动求和。
 const projectMode = ref(false)
+// 补测场次（#76）：补考只在专门补测时段/补测场次开放，须按项目设置名额；其他场次不开放补考选项。
+const retestMode = ref(false)
 const itemCaps = reactive<Record<string, number | undefined>>({})
 const projectGroups = computed(() => {
   if (form.campus === '苏稽校区') {
@@ -100,6 +102,7 @@ function open(session?: AdminSession) {
   editing.value = session || null
   for (const row of BOOKING_PROJECTS) itemCaps[row.code] = undefined
   projectMode.value = !!(session?.items && session.items.length)
+  retestMode.value = !!session?.isRetest
   if (session?.items) for (const row of session.items) itemCaps[row.code] = row.capacity
   const { items: _sessionItems, ...sessionRest } = session || ({} as AdminSession)
   Object.assign(
@@ -123,12 +126,14 @@ async function save() {
     : []
   if (projectMode.value && !items.length) { actionError.value = '请至少为一个项目填写名额'; return }
   if (projectMode.value && itemTotal.value > 1000) { actionError.value = '各项目名额合计不能超过 1000'; return }
+  if (retestMode.value && !projectMode.value) { actionError.value = '补测场次须开启按项目预约并设置项目名额'; return }
   if (
     await run(() =>
       adminService.saveSession(
         {
           ...form,
           items,
+          isRetest: retestMode.value,
           capacity: projectMode.value ? itemTotal.value : form.capacity,
           bookingOpenAt:form.bookingOpenAt?.replace(' ','T')||null,
           bookingDeadline: form.bookingDeadline.replace(' ', 'T'),
@@ -221,8 +226,8 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
         :pagination="pagination"
         @page-change="changePage"
         ><template #scope="{row}">{{(row.collegeIds||[]).length?row.collegeIds.map((id:string)=>colleges.find(c=>c.id===id)?.name||'学院信息待刷新').join('、'):'全部学院'}}<br/>{{(row.collegeYears||[]).length?row.collegeYears.map((year:number)=>'大'+['一','二','三','四'][year-1]).join('、'):'全部年级'}}</template><template #title="{ row }"
-          ><div class="strong">{{ row.title }}</div>
-          <span class="muted">预约时段内扫码入场</span></template
+          ><div class="strong">{{ row.title }}<t-tag v-if="row.isRetest" theme="warning" variant="light" style="margin-left:8px">补测</t-tag></div>
+          <span class="muted">{{ row.isRetest ? '仅补测时段开放补考预约' : '预约时段内扫码入场' }}</span></template
         ><template #date="{ row }"
           ><div>{{ row.date }}</div>
           <span class="muted"
@@ -336,6 +341,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
           :maxlength="80"
           :disabled="!!editing?.booked" /></t-form-item
       ><t-form-item label="按项目预约"><div class="project-switch"><t-switch v-model="projectMode" /><span class="muted">开启后按项目独立名额预约，总容量为各项目名额之和；关闭时按旧整场预约。</span></div></t-form-item>
+          <t-form-item label="补测场次"><div class="project-switch"><t-switch v-model="retestMode" /><span class="muted">补考只在专门补测时段/补测场次开放，须按项目设置名额；其他时段和普通场次不出现补考选项。</span></div></t-form-item>
       <template v-if="projectMode">
         <div class="project-capacity">
           <div v-for="group in projectGroups" :key="group.key" class="project-group">

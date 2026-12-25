@@ -63,4 +63,10 @@ node tests/support/web-server.cjs
 
 `SPORTS_RETEST_STATE` 可取 `eligible`、`pending`、`ineligible`、`no_session`、`closed` 或 `rotate`，修改后需重启本地服务；每次重启会清空内存预约和演示状态，需要重新登录。该演示包装只在 `SPORTS_LOCAL_DEV=1` 时注入：预约成功后会按后端契约把对应报告切成 `pending`、`attemptsUsed=1` 并返回真实 `pendingBookingId`；退出补测或打开普通场次不会清掉已预约结果。正式云环境和云端构建不加载该包装。详细契约见 `docs/backend-contracts.md`。
 
+状态机实现在 `cloudfunctions/tests/support/local-retest.cjs`（`createLocalRetestPreview({enabled, forcedState})`，`web-server.cjs` 在 `SPORTS_LOCAL_DEV=1` 时才启用），纯逻辑回归在 `cloudfunctions/tests/local-retest-preview.test.cjs`（可预约→选补测场次→预约成功转待补测→取消回到可预约；普通预约/退出补测/其他令牌互不影响；单态与 rotate 五态；`enabled=false` 不装饰）。正式云函数与正式页面不引用该模块。
+
 提交前把 `useLocalInDevtools` 改回 `false`，不要把 `project.config.json`、`project.private.config.json` 与仅本地演示脚本混入 #53 的正式提交。
+
+## 正式补考后端（#76）上线后
+
+`SPORTS_LOCAL_DEV=1` 的演示包装（`local-retest.cjs`）只用于没有真实后端时演示界面。正式后端已实现补考全链路（见 [retest.md](retest.md)）：`FitnessReport.retest` 由云函数实时下发真实资格；本地演示模式仍会用演示数据覆盖 `retest` 字段，仅限开发预览。本地按真实后端联调时不要设置 `SPORTS_LOCAL_DEV`，在电脑端把场次勾选为「补测场次」并按项目设置名额，补测成绩从「成绩导入 → 成绩类型：补测成绩」录入并发布。

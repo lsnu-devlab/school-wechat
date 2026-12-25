@@ -1,6 +1,6 @@
 <impersonation-banner id="impersonation-banner" />
 <view class="detail-page"><page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh"><view class="detail-record" wx:if="{{report}}">{{report.academicYear}} · {{report.batch}}<view>测试日期 {{report.date}}</view></view><score-report report="{{report}}" />
-<view wx:if="{{retestEntry.visible}}" class="retest-card retest-card--{{retestEntry.tone}}" bind:tap="openRetest" aria-role="button">
+<view wx:if="{{retestEntry.visible}}" class="retest-card retest-card--{{retestEntry.tone}}" bind:tap="openRetest" aria-role="{{retestEntry.url ? 'button' : ''}}" hover-class="{{retestEntry.url ? 'retest-card--pressed' : 'none'}}">
   <view class="retest-card-main">
     <text class="retest-card-label">{{retestEntry.label}}</text>
     <text class="retest-card-reason" wx:if="{{retestEntry.reason}}">{{retestEntry.reason}}</text>
