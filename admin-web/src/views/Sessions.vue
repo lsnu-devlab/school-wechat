@@ -18,7 +18,8 @@ import type {
 } from '../services/admin'
 import { stateText } from '../../../miniprogram/admin/labels'
 import { toDateKey } from '../../../miniprogram/utils/booking-view'
-import { CAMPUSES, CAMPUS_LOCATIONS } from '../../../shared/campus'
+import { CAMPUSES, campusVenue, isCampus } from '../../../shared/campus'
+import { BOOKING_PROJECTS } from '../../../shared/booking-projects'
 import { useResource, useMutation } from '../composables/resource'
 import ResourceError from '../components/ResourceError.vue'
 
@@ -35,7 +36,7 @@ async function createRound(){if(await run(()=>managementService.createRound(roun
 const { busy, actionError, run } = useMutation()
 function onCampus(value: unknown) {
   const campus = typeof value === 'string' ? value : ''
-  if (campus && campus in CAMPUS_LOCATIONS) form.location = CAMPUS_LOCATIONS[campus as keyof typeof CAMPUS_LOCATIONS]
+  if (isCampus(campus)) form.location = campusVenue(campus)
 }
 const search = ref(''),
   state = ref('all'),
@@ -64,6 +65,20 @@ function initial(): SessionInput {
   }
 }
 const form = reactive(initial())
+// 按项目预约：开启后为每个项目分别填写名额，总容量由各项目名额自动求和。
+const projectMode = ref(false)
+const itemCaps = reactive<Record<string, number | undefined>>({})
+const projectGroups = computed(() => {
+  if (form.campus === '苏稽校区') {
+    return [
+      { key: 'indoor', title: '室内项目 · 文体中心一楼', items: BOOKING_PROJECTS.filter(row => row.category === 'indoor') },
+      { key: 'outdoor', title: '室外项目 · 田径场', items: BOOKING_PROJECTS.filter(row => row.category === 'outdoor') },
+    ]
+  }
+  return [{ key: 'all', title: '全部项目 · 北校区操场', items: BOOKING_PROJECTS }]
+})
+const itemTotal = computed(() => BOOKING_PROJECTS.reduce((sum, row) => sum + (Number(itemCaps[row.code]) || 0), 0))
+const occupiedOf = (code: string) => editing.value?.items?.find(row => row.code === code)?.occupied || 0
 const filtered=computed(()=>data.value.items)
 const pagination=computed(()=>({current:current.value,pageSize:20,total:data.value.total,showPageSize:false}))
 function changePage(value:{current:number}){current.value=value.current;void refresh()}
@@ -83,11 +98,15 @@ const columns = [
 function open(session?: AdminSession) {
   void refreshColleges()
   editing.value = session || null
+  for (const row of BOOKING_PROJECTS) itemCaps[row.code] = undefined
+  projectMode.value = !!(session?.items && session.items.length)
+  if (session?.items) for (const row of session.items) itemCaps[row.code] = row.capacity
+  const { items: _sessionItems, ...sessionRest } = session || ({} as AdminSession)
   Object.assign(
     form,
     session
       ? {
-          ...session,
+          ...sessionRest,
           collegeIds:[...(session.collegeIds||[])],collegeYears:[...(session.collegeYears||[])],bookingOpenAt:session.bookingOpenAt||null,
           bookingDeadline: session.bookingDeadline.replace('T', ' '),
           cancelUntil: session.cancelUntil?.replace('T',' ') || session.bookingDeadline.replace('T',' '),
@@ -99,11 +118,18 @@ function open(session?: AdminSession) {
   drawer.value = true
 }
 async function save() {
+  const items = projectMode.value
+    ? BOOKING_PROJECTS.filter(row => Number(itemCaps[row.code]) > 0).map(row => ({ itemCode: row.code, capacity: Number(itemCaps[row.code]) }))
+    : []
+  if (projectMode.value && !items.length) { actionError.value = '请至少为一个项目填写名额'; return }
+  if (projectMode.value && itemTotal.value > 1000) { actionError.value = '各项目名额合计不能超过 1000'; return }
   if (
     await run(() =>
       adminService.saveSession(
         {
           ...form,
+          items,
+          capacity: projectMode.value ? itemTotal.value : form.capacity,
           bookingOpenAt:form.bookingOpenAt?.replace(' ','T')||null,
           bookingDeadline: form.bookingDeadline.replace(' ', 'T'),
           cancelUntil: form.cancelUntil?.replace(' ','T'),
@@ -204,7 +230,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
           ></template
         ><template #capacity="{ row }"
           ><span class="primary">{{ row.booked }}</span> /
-          {{ row.capacity }}</template
+          {{ row.capacity }}<div v-if="row.items && row.items.length" class="muted">{{ row.items.length }} 个项目</div><div v-else class="muted">整场</div></template
         ><template #progress="{ row }"
           ><div class="muted">已签到 {{ row.checkedIn }}</div></template
         ><template #state="{ row }"
@@ -280,12 +306,14 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
             v-model="form.date"
             :disable-date="{ before: toDateKey(Date.now()) }"
             :disabled="!!editing?.booked" /></t-form-item
-        ><t-form-item label="预约容量" required-mark
+        ><t-form-item v-if="!projectMode" label="预约容量" required-mark
           ><t-input-number
             v-model="form.capacity"
             :min="1"
             :max="1000"
             :decimal-places="0" /></t-form-item
+        ><t-form-item v-else label="总容量（自动求和）"
+          ><div class="capacity-total">{{ itemTotal }} 人</div></t-form-item
         ><t-form-item label="开始时间" required-mark
           ><t-time-picker
             v-model="form.startTime"
@@ -307,7 +335,21 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
           v-model="form.location"
           :maxlength="80"
           :disabled="!!editing?.booked" /></t-form-item
-      ><t-form-item label="预约开放时间"><t-date-picker v-model="form.bookingOpenAt" enable-time-picker clearable format="YYYY-MM-DD HH:mm" placeholder="立即开放"/></t-form-item><t-form-item label="预约截止" required-mark
+      ><t-form-item label="按项目预约"><div class="project-switch"><t-switch v-model="projectMode" /><span class="muted">开启后按项目独立名额预约，总容量为各项目名额之和；关闭时按旧整场预约。</span></div></t-form-item>
+      <template v-if="projectMode">
+        <div class="project-capacity">
+          <div v-for="group in projectGroups" :key="group.key" class="project-group">
+            <div class="project-group-title">{{ group.title }}</div>
+            <div v-for="row in group.items" :key="row.code" class="project-item">
+              <span class="project-item-name">{{ row.name }}<span v-if="row.sex !== 'all'" class="project-item-sex">{{ row.sex === 'male' ? '（男）' : '（女）' }}</span></span>
+              <span v-if="editing && occupiedOf(row.code)" class="muted project-item-used">已占用 {{ occupiedOf(row.code) }} 人</span>
+              <t-input-number v-model="itemCaps[row.code]" :min="1" :max="1000" :decimal-places="0" placeholder="不开放" class="project-item-input" />
+            </div>
+          </div>
+        </div>
+        <p class="muted">未填写名额的项目本场次不开放；每个项目名额 1—1000，合计不超过 1000。名额不能低于该项目的已占用人数。</p>
+      </template>
+      <t-form-item label="预约开放时间"><t-date-picker v-model="form.bookingOpenAt" enable-time-picker clearable format="YYYY-MM-DD HH:mm" placeholder="立即开放"/></t-form-item><t-form-item label="预约截止" required-mark
         ><t-date-picker
           v-model="form.bookingDeadline"
           enable-time-picker
@@ -358,4 +400,14 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
   margin-left: auto;
 }
 .round-hint { margin-top: 6px; font-size: 12px; color: var(--td-text-color-placeholder); }
+.capacity-total { font-size: 15px; font-weight: 600; color: #24463e; }
+.project-switch { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.project-capacity { border: 1px solid #e3e9e7; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; background: #fafcfb; }
+.project-group + .project-group { margin-top: 12px; }
+.project-group-title { font-size: 13px; font-weight: 600; color: #24463e; margin-bottom: 8px; }
+.project-item { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.project-item-name { flex: 1; font-size: 14px; }
+.project-item-sex { color: #6b7e76; font-size: 12px; }
+.project-item-used { font-size: 12px; }
+.project-item-input { width: 130px; flex-shrink: 0; }
 </style>

@@ -1,6 +1,7 @@
 export const errorCodes = [
   'INVALID_ARGUMENT', 'UNAUTHENTICATED', 'FORBIDDEN', 'STUDENT_NOT_BOUND',
   'NOT_FOUND', 'DUPLICATE_BOOKING', 'SESSION_UNAVAILABLE', 'SESSION_FULL',
+  'ITEM_FULL',
   'BOOKING_DEADLINE_PASSED', 'CANCEL_DEADLINE_PASSED', 'BOOKING_STATE_CONFLICT',
   'CANCEL_LIMIT_REACHED',
   'VERSION_CONFLICT', 'IDEMPOTENCY_CONFLICT', 'BACKEND_NOT_CONFIGURED',
@@ -13,4 +14,4 @@ export const errorCodes = [
 export type ErrorCode = typeof errorCodes[number]
 export type ApiResult<T> =
   | { success: true; data: T }
-  | { success: false; error: { code: ErrorCode; message: string } }
+  | { success: false; error: { code: ErrorCode; message: string; details?: unknown } }

@@ -14,7 +14,8 @@ export async function notifySessionOpen(c:SqlClient,id:string,actorId:string){
 
 async function notifyBookingTimeouts(c:SqlClient,scope:string,actorId:string){
  const pending=(await c.query(`
-  SELECT b.id,b.student_id,s.title,to_char(s.start_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI') AS starts
+  SELECT b.id,b.student_id,s.title,to_char(s.start_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD HH24:MI') AS starts,
+    (SELECT string_agg(bp.name,'、' ORDER BY bp.sort_order) FROM fitness.booking_items bi JOIN fitness.booking_projects bp ON bp.code=bi.item_code WHERE bi.booking_id=b.id) AS items
   FROM fitness.booking_events e
   JOIN fitness.bookings b ON b.id=e.booking_id
   JOIN fitness.sessions s ON s.id=e.to_session_id
@@ -28,9 +29,10 @@ async function notifyBookingTimeouts(c:SqlClient,scope:string,actorId:string){
     )
   ORDER BY e.occurred_at,e.id LIMIT 100`,[scope])).rows
  for(const row of pending){
+  const items=row.items?`（预约项目：${row.items}）`:''
   await emitSystemNotice(c,{
    actorId,key:'booking-timeout:'+row.id,kind:'booking',title:'体测预约已超时取消',
-   body:`您预约的 ${row.starts}「${row.title}」因未在签到截止前签到已自动取消。请重新预约体测场次。`,
+   body:`您预约的 ${row.starts}「${row.title}」${items}因未在签到截止前签到已自动取消。请重新预约体测场次。`,
    destination:{page:'sessions',action:'rebook',studentId:String(row.student_id)},recipientSql:studentReceivers,values:[row.student_id],
   })
  }

@@ -1,2 +1,7 @@
 .confirm-title { font-size: 40rpx; font-weight: 600; margin: 16rpx 0; } .confirm-sub { color: #7b8696; font-size: 26rpx; margin-bottom: 40rpx; } .confirm-date { font-size: 30rpx; font-weight: 500; } .confirm-time { font-size: 44rpx; font-weight: 600; margin: 16rpx 0 24rpx; color: #168676; } .confirm-rules { font-size: 26rpx; } .submit-error { color: #c34040; font-size: 26rpx; margin-top: 24rpx; }
 
+
+.confirm-item { display: flex; justify-content: space-between; align-items: baseline; gap: 16rpx; padding: 14rpx 0; border-bottom: 1rpx solid #eef2f3; font-size: 28rpx; }
+.confirm-item:last-child { border-bottom: 0; }
+.confirm-item-name { font-weight: 500; color: #203b36; }
+.confirm-item-venue { color: #6b7e76; font-size: 25rpx; }

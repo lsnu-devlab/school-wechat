@@ -49,11 +49,13 @@ export async function emergencyCancellation(c:SqlClient, actorId:string, input:u
 export async function notifyCancelledBookings(c:SqlClient,actorId:string,bookingIds:unknown[],reason:string,emergency:boolean){
   // 每个学生一条学校消息，最终状态和消息在同一事务内提交。
   await c.query(`WITH affected AS (
-      SELECT b.student_id,string_agg(to_char(s.start_at AT TIME ZONE 'Asia/Shanghai','MM-DD HH24:MI')||'「'||s.title||'」','、' ORDER BY s.start_at,s.id) AS titles
+      SELECT b.student_id,string_agg(to_char(s.start_at AT TIME ZONE 'Asia/Shanghai','MM-DD HH24:MI')||'「'||s.title||'」','、' ORDER BY s.start_at,s.id) AS titles,
+        (SELECT string_agg(bp.name,'、' ORDER BY bp.sort_order) FROM fitness.booking_items bi JOIN fitness.booking_projects bp ON bp.code=bi.item_code
+          JOIN fitness.bookings bb ON bb.id=bi.booking_id WHERE bb.student_id=b.student_id AND bb.id=ANY($1::uuid[])) AS items
       FROM fitness.bookings b JOIN fitness.sessions s ON s.id=b.session_id WHERE b.id=ANY($1::uuid[]) GROUP BY b.student_id
     ), notices AS (
       INSERT INTO fitness.notifications(id,title,body,category,audience,status,created_by,published_at,event_type,destination)
-      SELECT gen_random_uuid(),$4,'您预约的'||titles||'已取消。'||$3||'。请选择其他开放场次重新预约。',
+      SELECT gen_random_uuid(),$4,'您预约的'||titles||CASE WHEN items IS NOT NULL THEN '（预约项目：'||items||'）' ELSE '' END||'已取消。'||$3||'。请选择其他开放场次重新预约。',
         'booking','students','published',$2,statement_timestamp(),'booking',
         jsonb_build_object('page','sessions','action','rebook','studentId',student_id) FROM affected
       RETURNING id,destination

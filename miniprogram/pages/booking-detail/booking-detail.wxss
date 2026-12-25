@@ -3,3 +3,8 @@
 .code-title { font-size: 32rpx; font-weight: 600; margin-top: 8rpx; } .code-hint { font-size: 24rpx; color: #77868b; margin-top: 12rpx; } .credential-code { font-size: 30rpx; margin-top: 0; }
 
 .code-enlarged { width:660rpx; max-width:90vw; padding:40rpx 24rpx; box-sizing:border-box; text-align:center; background:#fff; border-radius:20rpx; } .freshness { display:flex; justify-content:space-between; align-items:center; font-size:23rpx; color:#6b7c83; margin:12rpx 0; gap:12rpx; } .code-invalid { color:#77858b; display:flex; align-items:center; gap:16rpx; font-size:26rpx; }
+
+.detail-item { display: flex; justify-content: space-between; align-items: baseline; gap: 16rpx; padding: 16rpx 0; border-bottom: 1rpx solid #eef2f3; font-size: 28rpx; }
+.detail-item:last-child { border-bottom: 0; }
+.detail-item-name { font-weight: 500; color: #203b36; }
+.detail-item-venue { color: #6b7e76; font-size: 25rpx; }

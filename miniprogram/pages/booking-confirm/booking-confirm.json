@@ -5,6 +5,7 @@
     "t-button": "tdesign-miniprogram/button/button",
     "t-icon": "tdesign-miniprogram/icon/icon",
     "t-cell": "tdesign-miniprogram/cell/cell",
+    "t-dialog": "tdesign-miniprogram/dialog/dialog",
     "impersonation-banner": "/components/impersonation-banner/impersonation-banner"
   }
 }

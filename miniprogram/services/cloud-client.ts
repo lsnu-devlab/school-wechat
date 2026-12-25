@@ -45,11 +45,11 @@ async function send<T>(name: string, action: string, args: unknown[], token: str
     result = response.result
     }
   } catch { throw new ServiceError('NETWORK_ERROR', localUrl ? '本地服务未连接，请在项目目录运行 npm run dev:local' : '暂时无法连接学校服务，请稍后重试') }
-  const response = result as { success?: boolean; data?: T; error?: { code?: string; message?: string } } | null
+  const response = result as { success?: boolean; data?: T; error?: { code?: string; message?: string; details?: unknown } } | null
   if (response && response.success === true) return response.data as T
   const code = response?.error?.code || 'INTERNAL_ERROR'
   if (code === 'UNAUTHENTICATED' && getAccessToken() === token) clearPlatformSession()
-  throw new ServiceError(code, response?.error?.message || '服务返回异常，请稍后重试')
+  throw new ServiceError(code, response?.error?.message || '服务返回异常，请稍后重试', response?.error?.details)
 }
 async function accessToken(): Promise<string> {
   const session = getPlatformSession()

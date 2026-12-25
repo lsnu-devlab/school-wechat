@@ -4,6 +4,14 @@ export interface IdempotentResult {
   fingerprint: string
   result: MutationResult
 }
+/** 场次项目名额的实时占用（与 session_item_attendance 视图同口径）。 */
+export interface SessionItemUsage {
+  itemCode: string
+  capacity: number
+  occupied: number
+  remaining: number
+  backfillRemaining: number
+}
 export interface BookingTransaction {
   // 此接口的所有操作必须在同一事务连接执行。锁持有到提交/回滚。
   lockRequest(accountId: string, action: string, requestId: string): Promise<void>
@@ -15,7 +23,15 @@ export interface BookingTransaction {
   putRequest(key: string, response: IdempotentResult): Promise<void>
   getSession(id: string): Promise<SessionRecord | null>
   getBooking(id: string, forUpdate?: boolean): Promise<BookingRecord | null>
-  findActive(studentId: string, roundId: string): Promise<BookingRecord | null>
+  /** 本轮全部有效预约（按创建时间正序）。项目预约允许同轮多条、不同场次。 */
+  findActiveBookings(studentId: string, roundId: string): Promise<BookingRecord[]>
+  /** 学生档案性别；缺失时为 null，不能预约项目场次。 */
+  studentSex(studentId: string): Promise<'male' | 'female' | null>
+  /** 场次已配置的项目名额；空数组表示旧整场场次。 */
+  getSessionItemUsage(sessionId: string): Promise<SessionItemUsage[]>
+  /** 预约单包含的项目编码；旧整场预约为空数组。 */
+  getBookingItemCodes(bookingId: string): Promise<string[]>
+  insertBookingItems(bookingId: string, itemCodes: string[]): Promise<void>
   hasApprovedExemption(studentId: string, roundId: string): Promise<boolean>
   countOccupied(sessionId: string): Promise<number>
   backfillRemaining(sessionId: string): Promise<number>
