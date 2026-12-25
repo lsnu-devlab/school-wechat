@@ -99,7 +99,6 @@ exports.run = async root => {
   await require('./mutation-recovery.cjs').run();
   await require('./admin-contact.cjs').run();
   await require('./admin.cjs').run();
-  await require('./project-usage-fixture.cjs').run();
   await require('./admin-pages.cjs').run();
   await require('./tab-navigation.cjs').run();
   const { loadResource, invalidateResource } = require('../miniprogram/utils/resource.ts');

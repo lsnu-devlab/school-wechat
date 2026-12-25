@@ -105,6 +105,12 @@ add("admin", "getBookings", "预约记录列表（可按场次过滤）",
 add("admin", "getBookingPage", "分页查预约（可按场次/关键词/到场状态/项目；学院账号固定本院本校区且不返回预约码；学校账号可按校区筛选）",
     [R("BookingPageQuery")], R("BookingPage"), "admin",
     [{"page": 1, "pageSize": 10}])
+add("admin", "getProjectUsage", "项目名额与签到统计（按日期×校区×项目；学校看全部，学院仅本院校区且面向本学院的场次）",
+    [R("ProjectUsageQuery")], R("ProjectUsageResult"), "admin",
+    [{"page": 1, "pageSize": 20}])
+add("admin", "getCheckinExceptionPage", "签到异常记录分页（学校看全部，签到员只看负责校区）",
+    [R("CheckinExceptionPageQuery")], R("CheckinExceptionPage"), "staff",
+    [{"page": 1, "pageSize": 20}])
 add("admin", "getStudents", "全部学生",
     [], {"type": "array", "items": R("AdminStudent")}, "admin", [])
 add("admin", "getStudentPage", "分页查学生（可按学院/关键词）",
@@ -177,6 +183,12 @@ add("checkin", "getSessions", "签到员可见场次（同 admin/getSessions）"
     [], {"type": "array", "items": R("AdminSession")}, "staff", [])
 add("checkin", "getBookingPage", "签到员分页查预约（同 admin/getBookingPage）",
     [R("BookingPageQuery")], R("BookingPage"), "staff", [{"page": 1, "pageSize": 10}])
+add("checkin", "addCheckinException", "登记签到异常（只留记录，不改变签到状态；教师限负责校区）",
+    [R("CheckinExceptionInput")], R("CheckinExceptionSaved"), "staff",
+    [{"bookingId": "<bookingId>", "reason": "学生迟到 10 分钟"}])
+add("checkin", "getCheckinExceptionPage", "签到异常记录分页（签到员限负责校区，可按场次过滤）",
+    [R("CheckinExceptionPageQuery")], R("CheckinExceptionPage"), "staff",
+    [{"page": 1, "pageSize": 20}])
 
 # ───────────────────── appointment ─────────────────────
 add("appointment", "getSlots", "可预约场次列表（只返回未结束的）",
@@ -438,6 +450,81 @@ def schemas():
                 "page": {"type": "integer"}, "pageSize": {"type": "integer"},
                 "sessions": {"type": "array",
                              "items": {"$ref": "#/components/schemas/AdminSession"}},
+            },
+        },
+        "ProjectUsageQuery": {
+            "type": "object",
+            "properties": {"date": {"type": "string", "format": "date"},
+                           "project": {"type": "string", "description": "项目编码或 all"},
+                           "campus": string,
+                           "page": {"type": "integer"}, "pageSize": {"type": "integer"}},
+        },
+        "ProjectUsageRow": {
+            "type": "object",
+            "required": ["key", "date", "campus", "project", "projectName",
+                         "quota", "occupied", "remaining", "checkedIn", "checkInRate"],
+            "properties": {
+                "key": string, "date": string, "campus": string,
+                "project": string, "projectName": string,
+                "quota": {"type": "integer"}, "occupied": {"type": "integer"},
+                "remaining": {"type": "integer"}, "checkedIn": {"type": "integer"},
+                "checkInRate": num_or_null,
+            },
+        },
+        "ProjectUsageSummary": {
+            "type": "object",
+            "required": ["quota", "occupied", "remaining", "checkedIn", "checkInRate"],
+            "properties": {
+                "quota": {"type": "integer"}, "occupied": {"type": "integer"},
+                "remaining": {"type": "integer"}, "checkedIn": {"type": "integer"},
+                "checkInRate": num_or_null,
+            },
+        },
+        "ProjectUsageResult": {
+            "type": "object", "required": ["rows", "total", "page", "pageSize", "summary", "filters"],
+            "properties": {
+                "rows": {"type": "array", "items": {"$ref": "#/components/schemas/ProjectUsageRow"}},
+                "total": {"type": "integer"}, "page": {"type": "integer"},
+                "pageSize": {"type": "integer"},
+                "summary": {"$ref": "#/components/schemas/ProjectUsageSummary"},
+                "filters": {"type": "object", "properties": {
+                    "dates": {"type": "array", "items": string},
+                    "projects": {"type": "array", "items": {"type": "object",
+                        "properties": {"code": string, "name": string}}},
+                }},
+            },
+        },
+        "CheckinExceptionInput": {
+            "type": "object", "required": ["bookingId", "reason"],
+            "properties": {"bookingId": string,
+                           "reason": {"type": "string", "description": "异常原因，2—200 字"}},
+        },
+        "CheckinExceptionSaved": {
+            "type": "object", "required": ["id", "bookingId", "sessionId", "reason", "createdAt"],
+            "properties": {"id": string, "bookingId": string, "sessionId": string,
+                           "reason": string, "createdAt": string},
+        },
+        "CheckinException": {
+            "type": "object",
+            "required": ["id", "bookingId", "sessionId", "reason", "createdAt", "student", "handledBy", "session"],
+            "properties": {
+                "id": string, "bookingId": string, "sessionId": string,
+                "reason": string, "createdAt": string, "handledBy": string,
+                "student": {"type": "object", "properties": {
+                    "name": string, "studentNo": string, "college": string, "className": string}},
+                "session": {"type": "object", "properties": {"title": string, "date": string}},
+            },
+        },
+        "CheckinExceptionPageQuery": {
+            "allOf": [{"$ref": "#/components/schemas/PageQuery"}],
+            "properties": {"sessionId": string},
+        },
+        "CheckinExceptionPage": {
+            "type": "object", "required": ["items", "total", "page", "pageSize"],
+            "properties": {
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/CheckinException"}},
+                "total": {"type": "integer"}, "page": {"type": "integer"},
+                "pageSize": {"type": "integer"},
             },
         },
         "MyReportPage": {

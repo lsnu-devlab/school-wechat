@@ -71,3 +71,10 @@
 后端回归覆盖本院分页、搜索、统计、单项、未发布隔离、导出、校级/签到/学生接口拒绝、越权日志、清空权限、换学院、旧令牌生效、停用、版本冲突和运行组权限。浏览器回归覆盖学校勾选授权、学院登录、菜单与深链接、只读名单、实际 CSV 范围及单项详情。结果以本次交付说明为准；本地验证不等同于云端或微信真机验收。
 
 本次本地验证：原有后端 65 项及新增权限 4 项均通过；学生端 TypeScript 与原有回归通过；Web 生产构建通过。原有 28 项浏览器检查通过，新增学校授权到学院导出的完整流程修正组件注册后单独复测通过。浏览器使用本机现有 Chromium，测试数据仅在本地 PGlite 中创建。
+
+## 项目预约运营闭环（#75）的范围补充
+
+- 学院账号持有 `students.view` 时可使用电脑端「预约查询」(`admin/getBookingPage`) 与菜单入口：后端固定本院学生 + 本院校区场次，`credential` 为空、关键词不匹配预约码；传别院 `college` 参数 `FORBIDDEN` 并写 `access_denied:admin.getBookingPage` 审计；读取成功写 `admin_events('college_bookings_read')`。没有 `students.view` 直接拒绝。学院页面不提供场次筛选入口。
+- 学院账号不能使用 `checkin` 组任何动作（整体 `FORBIDDEN`），也不能调用 `getSessionOptionPage` / `getSessionPage` / `getSessions` 等学校/签到专用接口。
+- 学院账号持有 `reports.view` 时可读 `admin/getProjectUsage`（学校端、学院端同一页面与动作）：固定本院校区，且只统计 `session_colleges` 为空或包含本学院的场次；传其他校区 `FORBIDDEN`；缺 `reports.view` 拒绝。
+- 签到异常 `checkin/addCheckinException`、`checkin/getCheckinExceptionPage` 仅学校管理员与 `checkin_staff` 可用；`checkin_staff` 限 `staff_campuses` 负责校区，学院账号不可用。

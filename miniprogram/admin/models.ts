@@ -66,6 +66,23 @@ export interface AdminBooking {
   itemCode?: string
   itemName?: string
 }
+/** 签到异常记录（#75）：只追加记录，不改变签到状态。 */
+export interface CheckinException {
+  id: string
+  bookingId: string
+  sessionId: string
+  reason: string
+  createdAt: string
+  student: { name: string; studentNo: string; college: string; className: string }
+  handledBy: string
+  session: { title: string; date: string }
+}
+export interface CheckinExceptionPage {
+  items: CheckinException[]
+  total: number
+  page: number
+  pageSize: number
+}
 export interface BookingPageQuery {
   sessionId?: string
   search?: string

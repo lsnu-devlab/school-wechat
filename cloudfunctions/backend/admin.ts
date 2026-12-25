@@ -1,7 +1,9 @@
 import {emergencyCancellation,notifyCancelledBookings} from './emergency-cancellation'
+import {createCheckinExceptions} from './checkin-exceptions'
 import {notifySessionOpen} from './system-scheduler'
 import {requireCollege, staffCampus, collegeCampus} from './access'
 import { campusOfCollege, isCampus } from '../../shared/campus'
+import { isBookingProjectCode, bookingProjectName } from '../../shared/booking-projects'
 import { randomUUID } from 'node:crypto'
 import { BusinessError } from '../core/errors'
 import { transaction, read, lockSessions, lockStudent, dbNow, millis, type SqlPool, type SqlClient } from './sql'
@@ -19,41 +21,47 @@ import {createColleges} from './colleges'
 import {statistics} from './statistics'
 import {testModelConnection} from './model-connection'
 import {getAiSettings,saveAiSettings} from './advice-settings'
-import {isBookingProjectCode,wholeSessionProject,bookingProjectName} from '../../shared/booking-projects'
 export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
   const colleges=createColleges(pool)
   const studentClasses=createStudentClasses(pool)
   const scores=createScoreBrowser(pool)
   const collegeDispatch=createCollege(pool)
+  const checkinExceptions=createCheckinExceptions(pool)
   async function sessions(c:SqlClient,id?:string,campus?:string|null) {
     const params:unknown[]=[],where:string[]=[]
     if(id){params.push(id);where.push('s.id=$'+params.length)}
     if(campus){params.push(campus);where.push("(s.campus=$"+params.length+" OR s.campus='')")}
     return (await c.query(sessionSelect+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY s.start_at DESC,s.id',params)).rows.map(adminSession)
   }
-  async function bookingPage(c:SqlClient,input:unknown,scope:{campus: string | null; college?: string; includeLegacySessions: boolean}) {
+  async function bookingPage(c:SqlClient,input:unknown,campus?:string|null,scopeCollege?:string,allowCredential=true,strictCampus=false) {
     const q=object(input),page=integer(q.page,1,100000),pageSize=integer(q.pageSize,1,100)
-    const {campus,college,includeLegacySessions}=scope
-    if(college&&q.college!==undefined&&q.college!==college)throw new BusinessError('FORBIDDEN','只能查询本院预约记录')
+    if(scopeCollege&&q.college!==undefined&&q.college!==scopeCollege)throw new BusinessError('FORBIDDEN','只能查询本院预约记录')
     const sessionId=q.sessionId?uuid(q.sessionId):null,search=q.search?text(q.search,100):''
     const attendance=q.attendance||'all'
     if(!['all','pending','signed'].includes(String(attendance)))bad()
+    // 项目筛选：all 全部；whole 仅旧整场预约（没有项目明细）；其余为预约项目目录编码。
     const itemCode=q.itemCode===undefined||q.itemCode===''?'all':text(q.itemCode,20)
-    if(itemCode!=='all'&&itemCode!==wholeSessionProject&&!isBookingProjectCode(itemCode))bad('项目筛选条件有误')
-    const filter=` FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id
-      JOIN fitness.sessions x ON x.id=b.session_id
-      WHERE ($1::uuid IS NULL OR b.session_id=$1)
-        AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR ($4<>'' AND b.credential_hash=$4))
-        AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND b.effective_status IN ('checked_in','entered','completed','withdrawn')))
-        AND ($5::text IS NULL OR ($5='${wholeSessionProject}' AND b.item_code IS NULL) OR ($5<>'${wholeSessionProject}' AND b.item_code=$5))
-        AND ($6::text IS NULL OR (s.college=$6 AND ($7::text IS NULL OR s.campus=$7)))
-        AND ($7::text IS NULL OR x.campus=$7 OR ($8::boolean AND x.campus=''))`
-    const params=[sessionId,search,attendance,college?'':hash(search),itemCode==='all'?null:itemCode,college||null,campus,includeLegacySessions]
+    if(itemCode!=='all'&&itemCode!=='whole'&&!isBookingProjectCode(itemCode))bad('项目筛选条件有误')
+    const params:unknown[]=[sessionId,search,attendance,allowCredential?hash(search):'',itemCode,scopeCollege||null]
+    // 校区：学院固定本院校区（旧场次无校区时按学生校区判断）；学校账号可按校区筛选；签到员按绑定校区（兼容旧空校区场次）。
+    let campusSql=''
+    if(campus){
+      params.push(campus)
+      const i=params.length
+      campusSql=scopeCollege
+        ? ` AND EXISTS(SELECT 1 FROM fitness.sessions x WHERE x.id=b.session_id AND (x.campus=$${i} OR (x.campus='' AND s.campus=$${i})))`
+        : strictCampus
+          ? ` AND EXISTS(SELECT 1 FROM fitness.sessions x WHERE x.id=b.session_id AND x.campus=$${i})`
+          : ` AND EXISTS(SELECT 1 FROM fitness.sessions x WHERE x.id=b.session_id AND (x.campus=$${i} OR x.campus=''))`
+    }
+    const limit=params.length+1,offset=params.length+2
+    // 兼容 #80 合并：旧数据可能只有 bookings.item_code（单项目占位列），无 booking_items；两者都按项目筛选匹配。
+    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR ($4<>'' AND b.credential_hash=$4)) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND b.effective_status IN ('checked_in','entered','completed','withdrawn'))) AND ($5='all' OR ($5='whole' AND b.item_code IS NULL AND NOT EXISTS(SELECT 1 FROM fitness.booking_items bi WHERE bi.booking_id=b.id)) OR EXISTS(SELECT 1 FROM fitness.booking_items bi WHERE bi.booking_id=b.id AND bi.item_code=$5) OR b.item_code=$5) AND ($6::text IS NULL OR s.college=$6)"+campusSql
     const total=Number((await c.query('SELECT count(*) AS n'+filter,params)).rows[0].n)
-    const rows=(await c.query('SELECT b.*'+filter+' ORDER BY b.created_at,b.id LIMIT $9 OFFSET $10',[...params,pageSize,(page-1)*pageSize])).rows
+    const rows=(await c.query('SELECT b.*'+filter+' ORDER BY b.created_at,b.id LIMIT $'+limit+' OFFSET $'+offset,[...params,pageSize,(page-1)*pageSize])).rows
     const people=(await c.query('SELECT * FROM fitness.students WHERE id=ANY($1::uuid[])',[rows.map(r=>r.student_id)])).rows
     const items=[]
-    for(const row of rows)items.push(await adminBooking(c,row,college?undefined:decrypt,people.find(p=>p.id===row.student_id)))
+    for(const row of rows)items.push(await adminBooking(c,row,allowCredential?decrypt:undefined,people.find(p=>p.id===row.student_id)))
     const sessions=rows.length?(await c.query(sessionSelect+' WHERE s.id=ANY($1::uuid[])',[[...new Set(rows.map(r=>r.session_id))]])).rows.map(adminSession):[]
     return {items,total,page,pageSize,sessions}
   }
@@ -63,13 +71,14 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
       if(['getStudentScoreClassPage','getStudentScoreBatchPage','getStudentScorePage','getStudentScoreDetail','exportStudentScorePage'].includes(action))return scores(actor,action,args[0])
       if(action==='getStudentClassPage')return studentClasses(actor,args[0])
       if(actor.access?.level==='college'&&['getCollegeClassPage','getCollegeOverview','getStudentPage','getCollegeReportPage','exportCollegeReportPage'].includes(action))return collegeDispatch(actor,action,args)
+      // 学院账号：预约名单固定本院 + 本校区，且不返回预约码、关键词不匹配预约码；跨院参数直接拒绝并记审计。
       if(actor.access?.level==='college'&&action==='getBookingPage')return read(pool,async c=>{
         const college=requireCollege(actor,'students.view')
-        const result=await bookingPage(c,args[0],{campus:collegeCampus(actor),college,includeLegacySessions:true})
+        const result=await bookingPage(c,args[0],collegeCampus(actor),college,false)
         await c.query('INSERT INTO fitness.admin_events(id,actor_id,action,target_id) VALUES($1,$2,$3,$2)',[randomUUID(),actor.accountId,'college_bookings_read'])
         return result
       })
-      if(['getSessions','getSession','getBookings','getBookingPage','findCredential','changeBooking'].includes(action))checkinStaff(actor)
+      if(['getSessions','getSession','getBookings','getBookingPage','findCredential','changeBooking','addCheckinException','getCheckinExceptionPage'].includes(action))checkinStaff(actor)
       else administrator(actor)
       switch(action){
         case 'testModelConnection':return testModelConnection(pool,actor,args[0])
@@ -263,10 +272,11 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           return result
         })
         case 'getBookingPage':return read(pool,c=>{
-          if(actor.access?.level!=='school')return bookingPage(c,args[0],{campus:staffCampus(actor),includeLegacySessions:true})
+          const staff=staffCampus(actor)
+          if(actor.access?.level!=='school'||staff)return bookingPage(c,args[0],staff)
           const q=object(args[0]),campus=q.campus===undefined||q.campus===''?null:text(q.campus,10)
           if(campus!==null&&!isCampus(campus))bad('校区参数有误')
-          return bookingPage(c,q,{campus,includeLegacySessions:false})
+          return bookingPage(c,q,campus,undefined,true,campus!==null)
         })
         case 'findCredential':return read(pool,async c=>{
           const value=text(args[0],256).trim(),campus=staffCampus(actor)
@@ -312,6 +322,8 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           if(operation==='cancel')await notifyCancelledBookings(c,actor.accountId,[id],'学校已取消本次预约',false)
           return adminBooking(c,updated,decrypt)
         })
+        case 'addCheckinException':return checkinExceptions.add(actor,args[0])
+        case 'getCheckinExceptionPage':return checkinExceptions.page(actor,args[0])
         case 'getStudents':return read(pool,async c=>(await c.query('SELECT * FROM fitness.students ORDER BY student_no')).rows.map(student))
         case 'importStudents':return transaction(pool,c=>importStudents(c,args[0]))
         case 'updateStudents':return transaction(pool,async c=>{

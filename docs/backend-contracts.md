@@ -25,7 +25,7 @@ getStudentPage({page,pageSize,search?,college?}) 返回 {items,total,colleges}�
 
 Web 预约查询使用 getBookingPage({page,pageSize,sessionId?,search?,attendance?,itemCode?})，attendance 为 all/pending/signed，itemCode 省略或 all 表示全部项目、whole 表示未记录项目的旧整场预约、其余为体测项目编码；返回 {items,total,page,pageSize}，记录包含可选 itemCode/itemName（旧整场不返回）。搜索和筛选在数据库分页前完成，学生信息批量装配。页面每页20条；导出使用同一筛选条件按每批100条获取完整名单，不把当前页误作全部结果。signed 保留原页面对已签到及兼容结束状态的分类口径。学院账号需 students.view，服务端固定按本院且本校区（沿用校区权限规则，旧空校区兼容）范围查询和导出，拒绝跨学院范围参数，并记录 college_bookings_read 审计。学院返回的记录不包含预约凭证（credential 为空），关键词搜索只匹配姓名和学号，不匹配预约码；学院只能调用 admin/getBookingPage，checkin 组接口仍对学院拒绝。电话端/学校管理员接口保持原返回。
 
-项目名额与签到统计使用 getProjectUsage({page,pageSize,date?,project?})，返回 {available,rows,total,page,pageSize,summary,filters}；rows 含 date/college/project/quota/occupied/remaining/checkedIn/checkInRate，checkInRate 在占用为 0 时为 null（页面显示“无样本”）。仅学校管理员或有 reports.view 的学院可调用，学院范围由服务端固定。正式后端目前返回 available:false 的空结果，真实统计需等 #74 的项目名额/预约数据与 #48 的现场签到数据接入；本地开发服务可注入 tests/fixtures/local-project-usage.cjs 样例，管理端只在本地 Vite + 本机后端时显示该页签，正式构建不显示、不请求，也不把模拟数据带回正式后端。
+项目名额与签到统计使用 `admin/getProjectUsage({page,pageSize,date?,project?,campus?})`，返回 `{rows,total,page,pageSize,summary,filters}`；rows 含 `key/date/campus/project/projectName/quota/occupied/remaining/checkedIn/checkInRate`，`checkInRate` 在占用为 0 时为 `null`（页面显示“无样本”）。仅学校管理员或有 `reports.view` 的学院可调用；学校可按 `campus` 筛选（全部/海棠/苏稽），学院范围由服务端固定为本院校区且只统计面向本学院开放的场次。数据来自 `session_item_attendance` 真实统计（#75 接入，替代 #81 的未接入占位与本地样例预览）。
 
 ## 预约
 
@@ -87,3 +87,15 @@ linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；�
 - `saveSession` 新增 `items[{itemCode, capacity}]`：有 items 时 `capacity` 由服务端按之和写回；名额不能低于已占用、不能取消有占用的项目；已有整场预约的场次不能改为项目预约（`CONFLICT`）。`items` 为空/不传是旧整场。
 - `Booking` / `AdminBooking` 增加 `items[]`（项目 + 各自场地）；`AdminSession` 增加 `items[]`（容量/占用/余量）；学校消息正文带预约项目与场地。
 - 迁移 `0025_project_booking.sql` 先于函数发布；本次未部署云端。
+
+
+## 项目预约运营闭环（#75）
+
+完整设计与迁移说明见 [project-operations.md](project-operations.md)。要点：
+
+- `admin/getBookingPage` / `checkin/getBookingPage`：`itemCode` 可选（`all` 全部、`whole` 仅旧整场、项目目录编码按 `booking_items` 过滤）；`AdminBooking.items[]` 带名称与各自场地；分页、计数、状态/场次/关键词组合筛选与 CSV 导出同一条件。
+- 学院账号：`admin/getBookingPage` 固定 `students.college=本院` 且 `campus=collegeCampus(actor)`，强制 `allowCredential=false`（`credential=''`、关键词不匹配预约码）；缺 `students.view`、跨院 `college` 参数返回 `FORBIDDEN`（后者记 `access_denied:*`），读取成功记 `admin_events('college_bookings_read')`；`checkin` 组对学院整体 `FORBIDDEN`。
+- `admin/getProjectUsage`：按「日期 × 校区 × 项目」汇总真实 `session_item_attendance`；入参 `{page,pageSize,date?,project?,campus?}`；返回 `rows[key,date,campus,project,projectName,quota,occupied,remaining,checkedIn,checkInRate]`、`total/page/pageSize`、`summary{quota,occupied,remaining,checkedIn,checkInRate}`、`filters{dates,projects:[{code,name}]}`；`checkInRate` 在 `occupied=0` 时为 `null`（无样本），剩余为 0 显示已满；学院需 `reports.view`，固定本院校区、仅面向本学院开放的场次；传其他校区 `FORBIDDEN`。
+- `checkin/addCheckinException({bookingId,reason})` / `checkin/getCheckinExceptionPage({page,pageSize,sessionId?})`（`admin` 组也可调用）：迁移 `0026_checkin_exceptions.sql`，只追加记录，不改变签到状态；签到员按负责校区限制，学院禁止；登记写 `admin_events('checkin_exception')`。
+- 小程序签到页展示 `booking.items`、支持登记异常（不改状态）并回读异常列表；`tests/project-checkin-page.cjs` 覆盖。
+- 迁移 `0026_checkin_exceptions.sql` 先于函数发布；本次未部署云端。
