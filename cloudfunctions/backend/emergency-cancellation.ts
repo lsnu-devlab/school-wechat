@@ -2,15 +2,20 @@ import { BusinessError } from '../core/errors'
 import { hash } from './crypto'
 import { lockSessions, type SqlClient } from './sql'
 import { bad, object, text, uuid } from './validation'
+import { isCampus } from '../../shared/campus'
+import { emergencyCancellationSessionLimit } from '../../shared/booking'
 
 export async function emergencyCancellation(c:SqlClient, actorId:string, input:unknown, confirm:boolean) {
   const q=object(input)
-  if(!Array.isArray(q.sessionIds)||!q.sessionIds.length||q.sessionIds.length>100)bad('请选择 1 至 100 个场次')
-  const ids=[...new Set(q.sessionIds.map(value=>uuid(value).toLowerCase()))].sort()
   const reason=text(q.reason,200)
+  if(!Array.isArray(q.sessionIds)||!q.sessionIds.length||q.sessionIds.length>emergencyCancellationSessionLimit)bad(`请选择 1 至 ${emergencyCancellationSessionLimit} 个场次`)
+  const ids=[...new Set(q.sessionIds.map(value=>uuid(value).toLowerCase()))].sort()
+  // 传入 campus 表示按校区范围操作：仍以明确的场次 ID 为准，只有全部场次都属于所选校区才允许继续。
+  let campus:string|null=null
+  if(q.campus!==undefined){if(!isCampus(q.campus))bad('请选择校区');campus=q.campus}
   const requestId=confirm?uuid(q.requestId):''
   const expected=confirm?text(q.token,64):''
-  const fingerprint=hash(JSON.stringify([ids,reason,expected]))
+  const fingerprint=hash(JSON.stringify(campus===null?[ids,reason,expected]:[campus,ids,reason,expected]))
   if(confirm){
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[actorId+':emergency:'+requestId])
     const previous=(await c.query("SELECT request_hash,response FROM fitness.idempotency_requests WHERE account_id=$1 AND operation='emergency' AND request_id=$2",[actorId,requestId])).rows[0]
@@ -20,8 +25,9 @@ export async function emergencyCancellation(c:SqlClient, actorId:string, input:u
     }
   }
   await lockSessions(c,ids)
-  const sessions=(await c.query('SELECT id,title,version FROM fitness.sessions WHERE id=ANY($1::uuid[]) ORDER BY id',[ids])).rows
+  const sessions=(await c.query('SELECT id,title,version,campus FROM fitness.sessions WHERE id=ANY($1::uuid[]) ORDER BY id',[ids])).rows
   if(sessions.length!==ids.length)throw new BusinessError('NOT_FOUND','部分场次已不存在')
+  if(campus!==null&&sessions.some(row=>String(row.campus||'')!==campus))bad('所选场次包含其他校区或未设置校区的场次，请重新选择')
   const bookings=(await c.query(`SELECT b.id,b.version,b.student_id FROM fitness.booking_lifecycle b
     WHERE b.session_id=ANY($1::uuid[]) AND b.effective_status='reserved' ORDER BY b.id`,[ids])).rows
   const token=hash(JSON.stringify([actorId,reason,sessions,bookings]))

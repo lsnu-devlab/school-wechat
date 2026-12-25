@@ -183,6 +183,13 @@ test('系统管理员分配学院导出权限，学院菜单、深链接和导�
   await openSidebar(page,'学生名单')
   await expect(page.getByRole('button',{name:'导入学生名单',exact:true})).toHaveCount(0)
   await expect(page.getByRole('button',{name:'导出当前名单',exact:true})).toHaveCount(0)
+  await page.goto('/#college-statistics')
+  await page.getByText('项目名额与签到',{exact:true}).click()
+  const usageRows=page.locator('main .t-table tbody tr')
+  await expect(usageRows.first()).toContainText('人工智能与机器人学院')
+  for(const row of await usageRows.all())await expect(row).toContainText('人工智能与机器人学院')
+  await expect(page.getByText('单项分析',{exact:true})).toHaveCount(0)
+  await page.goto('/#students')
   await sidebar.getByText('成绩与统计',{exact:true}).click()
   await sidebar.getByText('本院体测成绩',{exact:true}).click()
   const download=page.waitForEvent('download')
@@ -910,4 +917,22 @@ test('停办选中场次需要原因和二次确认，完成后刷新人数',asy
   await page.getByRole('button',{name:'确认停办',exact:true}).click()
   await expect(page.getByRole('status').filter({hasText:'取消 40 条预约'})).toBeVisible()
   await expect(row).toContainText('0 / 80')
+})
+
+test('按校区全选超过停办上限时停止翻页并提示缩小范围',async({page})=>{
+  const requestedPages:number[]=[]
+  await page.route('**/admin',async route=>{
+    const request=route.request().postDataJSON()
+    const query=request.args?.[0]
+    if(request.action!=='getSessionPage'||query?.pageSize!==100)return route.continue()
+    requestedPages.push(query.page)
+    await route.fulfill({json:{success:true,data:{items:[],total:1001}}})
+  })
+  await page.goto('/#sessions')
+  await page.getByPlaceholder('全部校区').click()
+  await page.getByText('海棠校区',{exact:true}).last().click()
+  await page.getByRole('button',{name:'全选当前筛选结果'}).click()
+  await expect(page.getByText(/当前筛选有 1001 个，请缩小筛选范围/)).toBeVisible()
+  expect(requestedPages).toEqual([1])
+  await expect(page.getByRole('button',{name:'停办选中场次'})).toBeDisabled()
 })

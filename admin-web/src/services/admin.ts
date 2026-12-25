@@ -17,7 +17,7 @@ export const adminService: AdminService = {
   previewImport: (csv, meta) => callCloud('admin', 'previewImport', [csv, meta]),
   confirmImport: token => callCloud('admin', 'confirmImport', [token]),
 }
-interface EmergencySelection {sessionIds:string[]; reason:string}
+interface EmergencySelection {sessionIds?:string[]; campus?:string; date?:string; reason:string}
 export interface EmergencyPreview {token:string; sessionCount:number; bookingCount:number; studentCount:number}
 export const emergencyCancellationService={
   preview:(input:EmergencySelection)=>callCloud<EmergencyPreview>('admin','previewEmergencyCancellation',[input]),

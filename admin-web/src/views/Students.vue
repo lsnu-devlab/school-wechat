@@ -16,6 +16,7 @@ import { downloadCsv, fileFromEvent } from '../utils/files'
 import { parseCsv } from '../../../miniprogram/admin/services/csv'
 import ResourceError from '../components/ResourceError.vue'
 import {access,schoolAccess} from '../services/auth'
+import {campusOfCollege,isCampus} from '../../../shared/campus'
 
 defineEmits<{ navigate: [value: string] }>()
 const current=ref(1),className=ref(''),classesOpen=ref(false),classPage=ref(1),classSearch=ref('')
@@ -44,17 +45,24 @@ const colleges=computed(()=>schoolAccess.value?collegeDirectory.value.map(row=>r
 const list=computed(()=>data.value.items)
 const preview = computed(() => {
   try {
-    return parseCsv(incoming.value)
-      .slice(1)
-      .map((row, i) => ({
+    const table = parseCsv(incoming.value)
+    const header = (table[0] || []).map((value) => value.trim())
+    const majorIndex = header.indexOf('专业'), campusIndex = header.indexOf('校区')
+    return table.slice(1).map((row, i) => {
+      const listed = campusIndex >= 0 ? (row[campusIndex] || '').trim() : ''
+      const resolved = listed || campusOfCollege(row[4]) || ''
+      return {
         id: i,
         studentNo: row[0],
         name: row[1],
         sex: row[2],
         year: row[3],
         college: row[4],
-        className: row[5],major:row[6]||'',
-      }))
+        className: row[5],
+        major: majorIndex >= 0 ? row[majorIndex] || '' : '',
+        campus: listed && !isCampus(listed) ? `${listed}（无效）` : resolved || '待核对',
+      }
+    })
   } catch {
     return []
   }
@@ -77,7 +85,7 @@ const previewColumns = [
   { colKey: 'sex', title: '性别' },
   { colKey: 'year', title: '年级' },
   { colKey: 'college', title: '学院' },
-  { colKey: 'className', title: '班级' },{colKey:'major',title:'专业'},
+  { colKey: 'className', title: '班级' },{colKey:'major',title:'专业'},{colKey:'campus',title:'校区',width:150},
 ]
 function changeSelection(value: Array<string | number>) {
   selected.value = value
@@ -101,7 +109,7 @@ async function exportRows() {
 }
 function template() {
   downloadCsv('学生名单模板', [
-    ['学号', '姓名', '性别', '年级', '学院', '班级','专业'],
+    ['学号', '姓名', '性别', '年级', '学院', '班级','专业','校区'],
   ])
 }
 function openEdit() {
@@ -251,6 +259,9 @@ onActivated(()=>{void refresh();if(schoolAccess.value)void refreshColleges()})
     <p>{{ filename }} · {{ preview.length }} 名学生</p>
     <p class="muted">
       仅新增学生，不覆盖已有档案；学号重复或格式错误时整批不导入。大学年级填1—4。
+    </p>
+    <p class="muted">
+      模板含「校区」列，只支持 海棠校区 / 苏稽校区；留空或旧模板没有校区列时按学院归属自动匹配，校区填错或无法归属时整批不导入。
     </p>
     <t-table
       row-key="id"

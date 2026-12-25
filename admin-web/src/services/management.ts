@@ -2,7 +2,7 @@ import { callCloud } from './cloud-client'
 import type { AccountPage, ReportRevision, ReportRevisionInput, ManagementReadService, PageQuery, PageResult, CollegeReportRow, CollegeOverview } from '../../../shared/administration'
 import type { AccountAccessInput } from '../../../shared/access'
 import type {College} from '../../../shared/colleges'
-import type {StatisticsQuery,StatisticsResult} from '../../../shared/statistics'
+import type {StatisticsQuery,StatisticsResult,ProjectUsageQuery,ProjectUsageResult} from '../../../shared/statistics'
 import type { ResultBatch } from './admin'
 export interface Round { id:string; name:string; academicYear:string; sequence:number;windowVersion:number;opens:string|null;closes:string|null;reviewUntil:string|null }
 type ReadResult<K extends keyof ManagementReadService> = Awaited<ReturnType<ManagementReadService[K]>>
@@ -10,15 +10,16 @@ export const managementService = {
   getAccountStudentPage:(query:PageQuery)=>callCloud<ReadResult<'getStudentPage'>>('auth','getAccountStudentPage',[query]),
   getStudentClassPage:(query:PageQuery & {college?:string})=>callCloud<PageResult<{college:string;className:string;students:number}>>('admin','getStudentClassPage',[query]),
   getStatistics:(query:StatisticsQuery,exporting=false)=>callCloud<StatisticsResult>('admin',exporting?'exportStatistics':'getStatistics',[query]),
+  getProjectUsage:(query:ProjectUsageQuery)=>callCloud<ProjectUsageResult>('admin','getProjectUsage',[query]),
   getColleges:()=>callCloud<College[]>('admin','getColleges'),
   saveCollege:(input:{id?:string;version?:number;name:string})=>callCloud<{id:string;name:string}>('admin','saveCollege',[input]),
   getCollegeClassPage:(query:PageQuery)=>callCloud<PageResult<{className:string;students:number}>>('admin','getCollegeClassPage',[query]),
   getCollegeOverview:()=>callCloud<CollegeOverview>('admin','getCollegeOverview'),
   getCollegeReportPage:(query:PageQuery & {academicYear?:string;className?:string},exporting=false)=>callCloud<PageResult<CollegeReportRow>>('admin',exporting?'exportCollegeReportPage':'getCollegeReportPage',[query]),
   setAccountAccess:(input:AccountAccessInput)=>callCloud<{id:string;version:number}>('auth','setAccountAccess',[input]),
-  getOverview: () => callCloud<ReadResult<'getOverview'>>('admin','getOverview'),
+  getOverview: (campus?:string) => callCloud<ReadResult<'getOverview'>>('admin','getOverview',campus?[{campus}]:[]),
   getStudentPage: (query:PageQuery & {college?:string;className?:string}) => callCloud<ReadResult<'getStudentPage'>>('admin','getStudentPage',[query]),
-  getSessionPage: (query:PageQuery & {state?:string;date?:string}) => callCloud<ReadResult<'getSessionPage'>>('admin','getSessionPage',[query]),
+  getSessionPage: (query:PageQuery & {state?:string;date?:string;campus?:string}) => callCloud<ReadResult<'getSessionPage'>>('admin','getSessionPage',[query]),
   getResultBatchPage: (query:PageQuery & {published?:boolean}) => callCloud<ReadResult<'getResultBatchPage'>>('admin','getResultBatchPage',[query]),
   getResultBatch: (id:string) => callCloud<ResultBatch>('admin','getResultBatch',[id]),
   setExemptWindow:(input:{id:string;version:number;opens:string;closes:string;reviewUntil:string})=>callCloud('admin','setExemptWindow',[input]),

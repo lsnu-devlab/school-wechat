@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onActivated,reactive,ref} from 'vue'
+import {computed,onActivated,reactive,ref,watch} from 'vue'
 import {use} from 'echarts/core'
 import {LineChart,BarChart,PieChart,HeatmapChart,RadarChart,BoxplotChart} from 'echarts/charts'
 import {CanvasRenderer} from 'echarts/renderers'
@@ -9,6 +9,7 @@ import {managementService as api} from '../services/management'
 import {useResource} from '../composables/resource'
 import ResourceError from '../components/ResourceError.vue'
 import {access,schoolAccess} from '../services/auth'
+import {campusFilter} from '../composables/campus-filter'
 import {useMutation} from '../composables/resource'
 import {downloadXlsxWorkbook} from '../utils/files'
 import {statisticsCharts,projectNames,projectUnits} from '../reports/statistics-charts'
@@ -18,7 +19,7 @@ const props=defineProps<{mode?:string}>()
 defineEmits<{navigate:[value:string]}>()
 use([PieChart,LineChart,BarChart,HeatmapChart,RadarChart,BoxplotChart,CanvasRenderer,GridComponent,TooltipComponent,LegendComponent,ToolboxComponent,VisualMapComponent])
 const showCharts=props.mode!=='history',chartPage=ref(1)
-const query=reactive<StatisticsQuery>({group:props.mode==='history'?'year':schoolAccess.value?'college':'className',page:1,pageSize:20,chartSex:'male',chartGradeGroup:'lower',...(props.mode==='single'?{itemCode:'vital'}:{})})
+const query=reactive<StatisticsQuery>({group:props.mode==='history'?'year':schoolAccess.value?'college':'className',page:1,pageSize:20,chartSex:'male',chartGradeGroup:'lower',...(props.mode==='single'?{itemCode:'vital'}:{}),campus:campusFilter.value||undefined})
 const applied=ref<StatisticsQuery>({...query})
 const empty={name:'全部',count:0,scored:0,passed:0,excellent:0,passRate:null,excellentRate:null}
 const {data,loading,error,refresh}=useResource(()=>api.getStatistics({...applied.value,page:query.page,includeCharts:showCharts,chartPage:chartPage.value,chartPageSize:20}),{years:[],summary:empty,groups:[],trend:[],weak:[]} as StatisticsResult)
@@ -32,6 +33,7 @@ const columns=[{colKey:'name',title:'分组'},{colKey:'count',title:'成绩记�
 const visuals=computed(()=>statisticsCharts(data.value.charts))
 const chartScope=computed(()=>{const c=data.value.charts?.cohort;return c?`${c.year}—${c.year+1} · ${c.sex==='male'?'男生':'女生'} · ${c.gradeGroup==='lower'?'大一大二组':'大三大四组'} · ${c.scoringVersion}`:'当前筛选下没有可比较数据'})
 function applyFilters(){query.page=1;chartPage.value=1;applied.value={...query};void refresh()}
+watch(campusFilter,()=>{query.campus=campusFilter.value||undefined;applyFilters()})
 const {busy,actionError,run}=useMutation()
 const canExport=computed(()=>schoolAccess.value||access.value?.permissions.includes('reports.export'))
 async function exportRows(){await run(async()=>{

@@ -1,7 +1,7 @@
 import {BusinessError} from '../core/errors'
 import {read,type SqlPool,type Row} from './sql'
-import {object,integer,text,bad} from './validation'
-import type {StatisticsResult,StatisticsRow} from '../../shared/statistics'
+import {object,integer,text,date,bad} from './validation'
+import type {StatisticsResult,StatisticsRow,ProjectUsageResult} from '../../shared/statistics'
 import {statisticsCharts} from './statistics-charts'
 const counts="count(*) AS count,count(total_score) AS scored,count(*) FILTER(WHERE total_score>=60) AS passed,count(*) FILTER(WHERE total_score>=90) AS excellent"
 function result(r:Row):StatisticsRow {const scored=Number(r.scored);return {name:String(r.name||'全部'),count:Number(r.count),scored,passed:Number(r.passed),excellent:Number(r.excellent),passRate:scored?Number((100*Number(r.passed)/scored).toFixed(1)):null,excellentRate:scored?Number((100*Number(r.excellent)/scored).toFixed(1)):null}}
@@ -27,4 +27,12 @@ export async function statistics(pool:SqlPool,input:unknown,scopeCollege?:string
   const charts=q.includeCharts===false?undefined:await statisticsCharts(c,base,params,q)
   return {groupTotal,years,summary,groups:grouped,trend,weak,...(charts?{charts}:{})}
  })
+}
+
+/** 项目名额与签到率依赖 #74 的项目名额/预约数据和 #48 的现场签到数据，正式接口暂只返回未接入状态。 */
+export function projectUsage(input:unknown,_scopeCollege?:string):ProjectUsageResult{
+ const q=object(input),page=integer(q.page,1,100000),pageSize=integer(q.pageSize,1,100)
+ if(q.date!==undefined)date(q.date)
+ if(q.project!==undefined)text(q.project,60)
+ return {available:false,rows:[],total:0,page,pageSize,summary:{quota:0,occupied:0,checkedIn:0,checkInRate:null},filters:{dates:[],projects:[]}}
 }
