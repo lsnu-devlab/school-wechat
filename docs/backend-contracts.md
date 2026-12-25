@@ -21,7 +21,7 @@
 
 ## 管理分页与汇总
 
-getStudentPage({page,pageSize,search?,college?}) 返回 {items,total,colleges}；getSessionPage({page,pageSize,search?,state?,date?}) 返回 {items,total}；getResultBatchPage({page,pageSize,search?,published?}) 返回 {items,total,page,pageSize}。page 从1开始，pageSize最大100。批次摘要包含 recordCount，records为空，不能将它当作完整报告；详情使用 getResultBatch(id)。getOverview 返回服务端日期、今日占用/签到/待签到、待发布批次数、近期五场与学院聚合。旧全量接口保留兼容，新增页面优先使用分页与汇总。
+getStudentPage({page,pageSize,search?,college?}) 返回 {items,total,colleges}；getSessionPage({page,pageSize,search?,state?,date?,campus?}) 返回 {items,total}；getResultBatchPage({page,pageSize,search?,published?}) 返回 {items,total,page,pageSize}。page 从1开始，pageSize最大100。批次摘要包含 recordCount，records为空，不能将它当作完整报告；详情使用 getResultBatch(id)。getOverview 返回服务端日期、今日占用/签到/待签到、待发布批次数、近期五场与学院聚合。旧全量接口保留兼容，新增页面优先使用分页与汇总。
 
 Web 预约查询使用 getBookingPage({page,pageSize,sessionId?,search?,attendance?,itemCode?})，attendance 为 all/pending/signed，itemCode 省略或 all 表示全部项目、whole 表示未记录项目的旧整场预约、其余为体测项目编码；返回 {items,total,page,pageSize}，记录包含可选 itemCode/itemName（旧整场不返回）。搜索和筛选在数据库分页前完成，学生信息批量装配。页面每页20条；导出使用同一筛选条件按每批100条获取完整名单，不把当前页误作全部结果。signed 保留原页面对已签到及兼容结束状态的分类口径。学院账号需 students.view，服务端固定按本院且本校区（沿用校区权限规则，旧空校区兼容）范围查询和导出，拒绝跨学院范围参数，并记录 college_bookings_read 审计。学院返回的记录不包含预约凭证（credential 为空），关键词搜索只匹配姓名和学号，不匹配预约码；学院只能调用 admin/getBookingPage，checkin 组接口仍对学院拒绝。电话端/学校管理员接口保持原返回。
 
@@ -38,6 +38,12 @@ READ COMMITTED 同连接事务；幂等键锁→学生→场次排序→预约�
 ## 管理写入
 
 saveSession(input,id?,version?)；修改已有场次需 version。已有任何预约历史时不能改变日期、时段、地点，容量不能低于占用。createRound({name,academicYear}) / getRounds；多轮次创建必须明确 roundId。
+
+previewEmergencyCancellation / confirmEmergencyCancellation（仅学校管理员）：输入 `{reason, sessionIds[], campus?}`，sessionIds 为 1 至 1000 个去重后的明确场次 ID；省略 campus 保持原按选中场次停办。传入 campus 时必须是合法校区（海棠校区/苏稽校区），后端锁定场次并校验每一个所选场次都属于该校区，混入其他校区或未设置校区的旧场次返回 INVALID_ARGUMENT，不取消任何预约。确认需带预览 token 和 requestId；数据变化返回 VERSION_CONFLICT；同账号同 requestId 相同内容重放返回原结果，重复确认只执行一次。只取消待签到预约、关闭场次并通知受影响学生，已签到记录和其他校区不受影响。
+
+电脑端 getSessionPage 支持可选 campus 精确筛选（不包含未设校区的旧场次）；非法校区返回 INVALID_ARGUMENT。该筛选供场次管理页按校区选择/全选停办范围使用，不影响学生端或现场教师的已有校区权限过滤。
+
+学校管理员全局校区筛选：getOverview({campus?}) 的今日占用、签到、待签到、近期场次和学院预约分布按校区过滤（待发布成绩批次为全校口径）；getBookingPage({...,campus?})、getStatistics({...,campus?}) / exportStatistics 仅对学校管理员生效，campus 必须是合法校区，非法值返回 INVALID_ARGUMENT；省略或空字符串仍为全校。学院管理员继续使用服务端固定的本院+本校区范围，忽略请求中的跨范围校区参数；现场教师仍用绑定校区，不能通过参数切换。统计图表与导出沿用同一 campus 范围。
 
 账号预录先创建禁用记录，外部成功后仅允许版本仍为初始值的记录激活；管理员停用会递增版本并阻止预录重试自动激活。远端失败后允许同 UID 重试，不重置已有密码。
 

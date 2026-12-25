@@ -204,3 +204,43 @@ test('停办仅取消选中场次待签到预约，学校消息通知本人自�
   assert.equal(ok(await reserve(student,other)).status,'reserved')
   assert.equal(ok(await student('getBooking',one.id)).emergencyReason,input.reason)
 })
+
+test('按校区停办只接受全部属于所选校区的明确场次，混入其他校区或未设校区拒绝',async t=>{
+  const {db,login,round,slot}=await setup(t)
+  const admin=await login('campus-cancel-admin',true),r=await round()
+  const base=Date.now()+180*minute
+  const ht1=await slot(r,base,2),ht2=await slot(r,base,2),sq=await slot(r,base,2),legacy=await slot(r,base,2)
+  await db.query("UPDATE fitness.sessions SET campus='海棠校区' WHERE id=ANY($1::uuid[])",[[ht1,ht2]])
+  await db.query("UPDATE fitness.sessions SET campus='苏稽校区' WHERE id=$1",[sq])
+  const people=await Promise.all(['campus-ht-1','campus-ht-2','campus-sq-day','campus-legacy'].map(name=>login(name)))
+  const [one,two,three,legacyBooking]=[ok(await reserve(people[0],ht1)),ok(await reserve(people[1],ht2)),ok(await reserve(people[2],sq)),ok(await reserve(people[3],legacy))]
+  const input={sessionIds:[sq],campus:'苏稽校区',reason:'校区场地检修'}
+  assert.equal((await people[0]('previewEmergencyCancellation',input)).error.code,'FORBIDDEN')
+  assert.equal((await admin('previewEmergencyCancellation',{...input,campus:'东校区'})).error.code,'INVALID_ARGUMENT')
+  assert.equal((await admin('previewEmergencyCancellation',{...input,sessionIds:[]})).error.code,'INVALID_ARGUMENT')
+  assert.equal((await admin('previewEmergencyCancellation',{...input,sessionIds:[sq,ht1]})).error.code,'INVALID_ARGUMENT')
+  assert.equal((await admin('previewEmergencyCancellation',{...input,campus:'海棠校区',sessionIds:[ht1,ht2,legacy]})).error.code,'INVALID_ARGUMENT')
+  const p=ok(await admin('previewEmergencyCancellation',input))
+  assert.equal(p.sessionCount,1);assert.equal(p.bookingCount,1);assert.equal(p.studentCount,1)
+  assert.equal((await db.query('SELECT state FROM fitness.sessions WHERE id=$1',[sq])).rows[0].state,'open')
+  const request={...input,token:p.token,requestId:randomUUID()}
+  assert.equal((await admin('confirmEmergencyCancellation',{...request,reason:'改了口径'})).error.code,'VERSION_CONFLICT')
+  assert.equal((await admin('confirmEmergencyCancellation',{...request,campus:'海棠校区'})).error.code,'INVALID_ARGUMENT')
+  assert.equal(ok(await admin('confirmEmergencyCancellation',request)).bookingCount,1)
+  assert.deepEqual(ok(await admin('confirmEmergencyCancellation',request)),p)
+  for(const [idx,old] of [one,two,three,legacyBooking].entries()){
+    const row=ok(await people[idx]('getBooking',old.id))
+    assert.equal(row.status,idx===2?'cancelled':'reserved')
+    if(idx===2){assert.equal(row.emergencyReason,input.reason);assert.equal(row.credential,'')}
+  }
+  for(const [id,state] of [[ht1,'open'],[ht2,'open'],[legacy,'open'],[sq,'closed']])assert.equal((await db.query('SELECT state FROM fitness.sessions WHERE id=$1',[id])).rows[0].state,state)
+  for(const [idx,s] of people.entries()){
+    const notices=ok(await s('getMessagePage',{page:1,pageSize:20})).items.filter(n=>n.title.includes('停办'))
+    assert.equal(notices.length,idx===2?1:0)
+    if(idx===2){assert.match(notices[0].body,/校区场地检修/);assert.equal(notices[0].destination.action,'rebook')}
+  }
+  // 不传 campus 时保持原有按选中场次停办；按海棠校区可预览两场，且未设校区的旧场次不算校区范围。
+  assert.equal(ok(await admin('previewEmergencyCancellation',{sessionIds:[ht1],reason:'普通停办'})).bookingCount,1)
+  const ht=ok(await admin('previewEmergencyCancellation',{sessionIds:[ht1,ht2],campus:'海棠校区',reason:'海棠检修'}))
+  assert.equal(ht.sessionCount,2);assert.equal(ht.bookingCount,2);assert.equal(ht.studentCount,2)
+})

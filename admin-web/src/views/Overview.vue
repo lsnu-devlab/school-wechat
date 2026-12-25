@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RefreshButton from '../components/RefreshButton.vue'
 defineOptions({ name: 'OverviewPage' })
-import { computed, onActivated } from 'vue'
+import { computed, onActivated, watch } from 'vue'
 import {
   CalendarIcon,
   UserIcon,
@@ -15,9 +15,10 @@ import { useResource } from '../composables/resource'
 import { stateText } from '../../../miniprogram/admin/labels'
 import { toDateKey } from '../../../miniprogram/utils/booking-view'
 import ResourceError from '../components/ResourceError.vue'
+import { campusFilter } from '../composables/campus-filter'
 const emit = defineEmits<{ navigate: [value: string] }>()
 const { data, loading, error, refresh } = useResource(
-  ()=>managementService.getOverview(),
+  ()=>managementService.getOverview(campusFilter.value || undefined),
   {day:'',booked:0,signed:0,pending:0,pendingBatches:0,sessions:[] as AdminSession[],colleges:[] as {name:string;count:number}[]},
 )
 const today=computed(()=>data.value.day || toDateKey(Date.now()))
@@ -59,6 +60,7 @@ const columns = [
   { colKey: 'state', title: '状态', width: 100 },
 ]
 onActivated(refresh)
+watch(campusFilter, () => { void refresh() })
 </script>
 <template>
   <div class="page-heading">

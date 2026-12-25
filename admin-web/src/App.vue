@@ -12,6 +12,7 @@ import {
 } from 'tdesign-icons-vue-next'
 import { Submenu as TSubmenu, MessagePlugin } from 'tdesign-vue-next'
 import {Badge as TBadge} from 'tdesign-vue-next'
+import {campusFilter,campusOptions,setCampus} from './composables/campus-filter'
 import {refreshInbox,unreadFeedback,unreadNotices} from './services/inbox-indicators'
 import RefreshButton from './components/RefreshButton.vue'
 import {pendingResourceRequests} from './composables/resource'
@@ -44,6 +45,7 @@ const dirtyIds = computed(() =>
     .map(([id]) => id as PageId),
 )
 const busy = computed(() => affected.value.some((id) => registry.get(id)?.busy))
+function changeCampus(value: unknown) { setCampus(value) }
 let pending: (() => void) | null = null
 function protect(ids: PageId[], action: () => void) {
   if (ids.some((id) => dirtyIds.value.includes(id))) {
@@ -235,6 +237,10 @@ onUnmounted(() => {
           >
         </div>
         <div class="header-tools">
+          <t-select v-if="access?.level==='school'" :value="campusFilter" style="width:150px" aria-label="校区范围" @change="changeCampus">
+            <t-option v-for="option in campusOptions" :key="option.value" :value="option.value" :label="option.label" />
+          </t-select>
+          <t-tag v-else-if="access?.level==='college'&&access.campus" theme="primary" variant="light">{{access.campus}}</t-tag>
           <t-tooltip content="刷新当前页"
             ><RefreshButton icon-only variant="text" theme="default" shape="square" aria-label="刷新当前页" :loading="pendingResourceRequests>0 || refreshing===current.id" @click="refreshPage" />
           </t-tooltip>

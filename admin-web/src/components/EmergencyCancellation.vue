@@ -3,14 +3,17 @@ import { computed, onDeactivated, ref } from 'vue'
 import { CloudServiceError } from '../services/cloud-client'
 import { emergencyCancellationService, type EmergencyPreview as Preview, type AdminSession } from '../services/admin'
 import { useMutation } from '../composables/resource'
+import { emergencyCancellationSessionLimit } from '../../../shared/booking'
 
-const props=defineProps<{sessions:AdminSession[]}>()
+const props=defineProps<{sessions:AdminSession[];campus?:string}>()
 const emit=defineEmits<{done:[]}>()
 const visible=ref(false), reason=ref(''), preview=ref<Preview|null>(null)
 const chosen=ref<AdminSession[]>([]), requestId=ref(''), result=ref('')
 const {busy,actionError,run}=useMutation()
-const confirmButton=computed(()=>({content:preview.value?'确认停办':'预览影响',theme:preview.value?'danger' as const:'primary' as const,disabled:busy.value||!reason.value.trim()}))
+const overLimit=computed(()=>props.sessions.length>emergencyCancellationSessionLimit)
+const confirmButton=computed(()=>({content:preview.value?'确认停办':'预览影响',theme:preview.value?'danger' as const:'primary' as const,disabled:busy.value||!reason.value.trim()||!chosen.value.length}))
 function open(){
+  if(overLimit.value)return
   chosen.value=[...props.sessions]
   preview.value=null
   reason.value=''
@@ -19,12 +22,19 @@ function open(){
   visible.value=true
 }
 onDeactivated(()=>{visible.value=false})
+function input(){
+  return {
+    sessionIds:chosen.value.map(s=>s.id),
+    ...(props.campus?{campus:props.campus}:{}),
+    reason:reason.value.trim(),
+  }
+}
 async function submit(){
-  const input={sessionIds:chosen.value.map(s=>s.id),reason:reason.value.trim()}
-  if(!input.reason||!input.sessionIds.length)return
+  const body=input()
+  if(!body.reason||!body.sessionIds.length)return
   if(!preview.value){
     await run(async()=>{
-      preview.value=await emergencyCancellationService.preview(input)
+      preview.value=await emergencyCancellationService.preview(body)
       requestId.value=crypto.randomUUID()
     })
     return
@@ -32,7 +42,7 @@ async function submit(){
   const token=preview.value.token
   const ok=await run(async()=>{
     try{
-      const r=await emergencyCancellationService.confirm({...input,token,requestId:requestId.value})
+      const r=await emergencyCancellationService.confirm({...body,token,requestId:requestId.value})
       result.value=`已停办 ${r.sessionCount} 个场次，取消 ${r.bookingCount} 条预约。`
     }catch(e){
       if(e instanceof CloudServiceError && e.code==='VERSION_CONFLICT')preview.value=null
@@ -43,11 +53,14 @@ async function submit(){
 }
 </script>
 <template>
-  <t-button theme="danger" variant="outline" :disabled="!sessions.length" @click="open">停办选中场次</t-button>
+  <t-button theme="danger" variant="outline" :disabled="!sessions.length||overLimit" @click="open">停办选中场次</t-button>
+  <span v-if="overLimit" role="alert">单次最多停办 {{emergencyCancellationSessionLimit}} 个场次，请减少所选场次。</span>
   <span v-if="result" role="status">{{result}}</span>
-  <t-dialog :visible="visible" header="停办场次并取消预约" :confirm-btn="confirmButton" :confirm-loading="busy"
+  <t-dialog :visible="visible" :header="campus ? `按${campus}范围停办场次` : '停办场次并取消预约'" :confirm-btn="confirmButton" :confirm-loading="busy"
     :close-on-overlay-click="false" @close="!busy && (visible=false)" @confirm="submit">
-    <p v-for="s in chosen" :key="s.id">{{s.date}} {{s.startTime}} · {{s.title}}</p>
+    <p v-if="campus" class="scope">停办范围：{{campus}} · 已选 {{chosen.length}} 个场次</p>
+    <details v-if="campus && chosen.length>5" class="scope-list"><summary>查看已选场次</summary><p v-for="s in chosen" :key="s.id">{{s.date}} {{s.startTime}} · {{s.title}}</p></details>
+    <template v-else><p v-for="s in chosen" :key="s.id">{{s.date}} {{s.startTime}} · {{s.title}}</p></template>
     <t-form label-align="top"><t-form-item label="停办原因（学生可见）" required-mark>
       <t-textarea v-model="reason" :maxlength="200" :disabled="busy || !!preview" placeholder="例如：场地维修"/>
     </t-form-item></t-form>
@@ -55,3 +68,6 @@ async function submit(){
     <t-alert v-if="actionError" theme="error" :message="actionError"/>
   </t-dialog>
 </template>
+<style scoped>
+.scope{font-weight:600;margin:0 0 12px}.scope-list{margin-bottom:12px}.scope-list summary{cursor:pointer;color:var(--td-brand-color);margin-bottom:8px}
+</style>

@@ -1,5 +1,6 @@
 export type BackendBookingStatus = 'reserved' | 'checked_in' | 'cancelled' | 'absent' | 'withdrawn'
 export const studentCancellationLimit = 3
+export const emergencyCancellationSessionLimit = 1000
 export const checkInGraceMs = 15 * 60 * 1000
 export const checkInDeadline = (startAt: number, endAt: number, backfillAt = startAt) =>
   Math.min(endAt, Math.max(startAt, backfillAt) + checkInGraceMs)
