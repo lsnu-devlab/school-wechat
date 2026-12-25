@@ -5,6 +5,7 @@ import type { Booking, TestSlot, FitnessReport, TestItem } from '../../miniprogr
 import { shanghaiDay } from './validation'
 import { isSchool, type AccessContext } from '../../shared/access'
 import { checkInDeadline, studentCancellationLimit } from '../../shared/booking'
+import { bookingProjectName } from '../../shared/booking-projects'
 export interface Actor { accountId: string; studentId?: string; roles: string[]; access?: AccessContext }
 export function systemAdministrator(actor:Actor){if(!actor.roles.includes('super_administrator'))throw new BusinessError('FORBIDDEN','需要系统管理员权限')}
 export function administrator(actor: Actor) {
@@ -77,9 +78,11 @@ export function booking(row: Row, now: number, decrypt: (value:string)=>string):
 export async function adminBooking(client: SqlClient, row: Row, decrypt?: (value: string) => string, personRow?: Row): Promise<AdminBooking> {
   const person=personRow||(await client.query('SELECT * FROM fitness.students WHERE id=$1',[row.student_id])).rows[0]
   const status=(row.effective_status ?? row.status) as AdminBooking['status']
+  const itemCode=row.item_code?String(row.item_code):undefined
   return {id:String(row.id),sessionId:String(row.session_id),student:student(person),
     credential:status!=='cancelled' && decrypt && row.credential_ciphertext ? decrypt(String(row.credential_ciphertext)) : '',
     status,version:Number(row.version),
+    ...(itemCode?{itemCode,itemName:bookingProjectName(itemCode)}:{}),
     ...(row.checked_in_at?{checkedInAt:new Date(millis(row.checked_in_at)).toISOString()}: {})}
 }
 const names:Record<string,string>={height:'身高',weight:'体重',vital:'肺活量',sprint:'50 米跑',reach:'坐位体前屈',jump:'立定跳远',pullup:'引体向上',situp:'1 分钟仰卧起坐',run800:'800 米跑',run1000:'1000 米跑'}

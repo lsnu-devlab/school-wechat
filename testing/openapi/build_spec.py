@@ -102,7 +102,7 @@ add("admin", "getSessionPage", "分页查场次（可按状态/日期/关键词�
 add("admin", "getBookings", "预约记录列表（可按场次过滤）",
     [S(format="uuid", description="场次 id（可选）")],
     {"type": "array", "items": R("AdminBooking")}, "admin", [])
-add("admin", "getBookingPage", "分页查预约（可按场次/关键词/到场状态）",
+add("admin", "getBookingPage", "分页查预约（可按场次/项目/关键词/到场状态）",
     [R("BookingPageQuery")], R("BookingPage"), "admin",
     [{"page": 1, "pageSize": 10}])
 add("admin", "getStudents", "全部学生",
@@ -383,11 +383,13 @@ def schemas():
                 "student": {"$ref": "#/components/schemas/AdminStudent"},
                 "credential": string, "status": string,
                 "version": {"type": "integer"}, "checkedInAt": string,
+                "itemCode": string, "itemName": string,
             },
         },
         "BookingPageQuery": {
             "allOf": [{"$ref": "#/components/schemas/PageQuery"}],
             "properties": {"sessionId": string,
+                           "itemCode": {"enum": ["all", "whole", "vital", "sprint", "reach", "jump", "pullup", "situp", "run800", "run1000"]},
                            "attendance": {"enum": ["all", "pending", "signed"]}},
         },
         "BookingPage": {
