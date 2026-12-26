@@ -106,6 +106,154 @@
           }
         }
       },
+      "SlotBrowserQuery": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "all",
+              "am",
+              "pm"
+            ],
+            "default": "all"
+          },
+          "bookingId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "改约时传入原预约 ID"
+          },
+          "retestReportId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "补测时传入本人的原始成绩 ID，与 bookingId 互斥"
+          }
+        },
+        "required": [
+          "page",
+          "pageSize"
+        ]
+      },
+      "SlotBrowserResult": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/TestSlot"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "activeBookingId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "activeBookingId"
+                  ]
+                }
+              ]
+            }
+          },
+          "calendar": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "remaining": {
+                  "type": "integer"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "full",
+                    "paused",
+                    "closed"
+                  ]
+                }
+              }
+            }
+          },
+          "months": {
+            "type": "object",
+            "properties": {
+              "first": {
+                "type": "string"
+              },
+              "last": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "first",
+              "last"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "booking": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Booking"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bookingId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "calendar",
+          "months",
+          "date",
+          "page",
+          "pageSize",
+          "total",
+          "booking",
+          "bookingId"
+        ]
+      },
       "SimplePage": {
         "type": "object",
         "required": [
@@ -2051,7 +2199,7 @@
         "required": [
           "day",
           "booked",
-          "signed",
+          "login",
           "pending",
           "pendingBatches"
         ],
@@ -2707,7 +2855,7 @@
         "tags": [
           "身份与账号"
         ],
-        "summary": "身份与账号（14 个 action）",
+        "summary": "身份与账号（31 个 action）",
         "description": "登录、令牌刷新、账号管理、代入查看\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "auth_dispatch",
         "security": [],
@@ -2737,7 +2885,24 @@
                       "linkAccount",
                       "setAccountDisabled",
                       "startImpersonation",
-                      "endImpersonation"
+                      "endImpersonation",
+                      "getAccessLogPage",
+                      "getAccountStudentPage",
+                      "getMyFeedbackPage",
+                      "getFeedbackPage",
+                      "getMessagePage",
+                      "getNotificationPage",
+                      "getMyFeedbackDetail",
+                      "getFeedbackDetail",
+                      "getMessage",
+                      "getNotificationTargetPage",
+                      "getNotificationReceipts",
+                      "getFeedbackQuota",
+                      "submitFeedback",
+                      "handleFeedback",
+                      "saveNotification",
+                      "publishNotification",
+                      "setAccountAccess"
                     ]
                   },
                   "args": {
@@ -3013,6 +3178,445 @@
             "sample": [
               "<impersonationId>"
             ]
+          },
+          {
+            "action": "getAccessLogPage",
+            "summary": "查询访问审计记录",
+            "role": "super",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getAccountStudentPage",
+            "summary": "查询可关联账号的学生名单",
+            "role": "super",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getMyFeedbackPage",
+            "summary": "分页查询本人的反馈",
+            "role": "student",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getFeedbackPage",
+            "summary": "分页查询学生反馈",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getMessagePage",
+            "summary": "分页查询本人收到的消息",
+            "role": "login",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getNotificationPage",
+            "summary": "分页查询有管理权限的通知",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getMyFeedbackDetail",
+            "summary": "查看本人反馈详情",
+            "role": "student",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "action": "getFeedbackDetail",
+            "summary": "查看反馈详情",
+            "role": "admin",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "action": "getMessage",
+            "summary": "查看消息详情并按当前身份更新阅读状态",
+            "role": "login",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "action": "getNotificationTargetPage",
+            "summary": "分页预览通知接收对象",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "id": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "getNotificationReceipts",
+            "summary": "分页查询通知送达及阅读记录",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "id": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "getFeedbackQuota",
+            "summary": "查询本人当日反馈额度",
+            "role": "student",
+            "args": [],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "submitFeedback",
+            "summary": "提交学生反馈，按 requestId 去重",
+            "role": "student",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "context": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "requestId",
+                  "category",
+                  "description"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "handleFeedback",
+            "summary": "按版本处理反馈，办结时填写回复",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "reply": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version",
+                  "status"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "saveNotification",
+            "summary": "保存通知草稿，更新时校验版本",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "category": {
+                    "type": "string"
+                  },
+                  "audience": {
+                    "type": "string"
+                  },
+                  "collegeIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "target": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "title",
+                  "body",
+                  "category",
+                  "audience",
+                  "collegeIds"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "publishNotification",
+            "summary": "按版本发布通知并生成送达记录",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "setAccountAccess",
+            "summary": "按账号版本更新管理范围和授权",
+            "role": "super",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "accountId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "role": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "administrator",
+                      "college_administrator",
+                      "checkin_staff",
+                      null
+                    ]
+                  },
+                  "college": {
+                    "type": "string"
+                  },
+                  "campus": {
+                    "type": "string"
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "accountId",
+                  "version",
+                  "role"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
           }
         ]
       }
@@ -3022,7 +3626,7 @@
         "tags": [
           "管理端"
         ],
-        "summary": "管理端（32 个 action）",
+        "summary": "管理端（68 个 action）",
         "description": "场次、预约、学生、成绩导入发布、复核改分、免测审核、轮次\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "admin_dispatch",
         "security": [
@@ -3074,7 +3678,43 @@
                       "getExemptionPage",
                       "getExemptionDetail",
                       "reviewExemption",
-                      "setAdminContact"
+                      "setAdminContact",
+                      "getStudentClassPage",
+                      "getStudentScoreClassPage",
+                      "getStudentScoreBatchPage",
+                      "getStudentScorePage",
+                      "exportStudentScorePage",
+                      "getCollegeClassPage",
+                      "getCollegeReportPage",
+                      "exportCollegeReportPage",
+                      "getStudentScoreDetail",
+                      "getCollegeOverview",
+                      "getStatistics",
+                      "exportStatistics",
+                      "getColleges",
+                      "saveCollege",
+                      "setExemptWindow",
+                      "previewEmergencyCancellation",
+                      "confirmEmergencyCancellation",
+                      "getArchivePage",
+                      "exportArchivePage",
+                      "getArchiveVersionPage",
+                      "getArchiveChangePage",
+                      "getArchiveDetail",
+                      "archiveAcademicYear",
+                      "getAutomationEventPage",
+                      "getHealthAlertPage",
+                      "getAiSettings",
+                      "getAutomationSettings",
+                      "runSystemChecks",
+                      "testModelConnection",
+                      "saveAiSettings",
+                      "saveAutomationSettings",
+                      "addAlertFollowup",
+                      "getAlertFollowupPage",
+                      "findCredential",
+                      "changeBooking",
+                      "addCheckinException"
                     ]
                   },
                   "args": {
@@ -3780,6 +4420,1415 @@
                 "hours": "工作日"
               }
             ]
+          },
+          {
+            "action": "getStudentClassPage",
+            "summary": "学生名单班级分页",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getStudentScoreClassPage",
+            "summary": "按成绩权限查询班级分页",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getStudentScoreBatchPage",
+            "summary": "按成绩权限查询批次分页",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getStudentScorePage",
+            "summary": "成绩明细筛选分页",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "major": {
+                        "type": "string"
+                      },
+                      "academicYear": {
+                        "type": "string"
+                      },
+                      "batchId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "studentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "sex": {
+                        "type": "string"
+                      },
+                      "collegeYear": {
+                        "type": "integer"
+                      },
+                      "published": {
+                        "type": "string"
+                      },
+                      "itemCode": {
+                        "type": "string"
+                      },
+                      "sort": {
+                        "type": "string"
+                      },
+                      "direction": {
+                        "type": "string"
+                      },
+                      "flag": {
+                        "type": "string"
+                      },
+                      "minScore": {
+                        "type": "number"
+                      },
+                      "maxScore": {
+                        "type": "number"
+                      },
+                      "minItemScore": {
+                        "type": "number"
+                      },
+                      "maxItemScore": {
+                        "type": "number"
+                      },
+                      "difference": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "exportStudentScorePage",
+            "summary": "按导出权限查询一页成绩明细",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "major": {
+                        "type": "string"
+                      },
+                      "academicYear": {
+                        "type": "string"
+                      },
+                      "batchId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "studentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "sex": {
+                        "type": "string"
+                      },
+                      "collegeYear": {
+                        "type": "integer"
+                      },
+                      "published": {
+                        "type": "string"
+                      },
+                      "itemCode": {
+                        "type": "string"
+                      },
+                      "sort": {
+                        "type": "string"
+                      },
+                      "direction": {
+                        "type": "string"
+                      },
+                      "flag": {
+                        "type": "string"
+                      },
+                      "minScore": {
+                        "type": "number"
+                      },
+                      "maxScore": {
+                        "type": "number"
+                      },
+                      "minItemScore": {
+                        "type": "number"
+                      },
+                      "maxItemScore": {
+                        "type": "number"
+                      },
+                      "difference": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getCollegeClassPage",
+            "summary": "查询本院班级分页",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getCollegeReportPage",
+            "summary": "查询本院成绩分页",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "major": {
+                        "type": "string"
+                      },
+                      "academicYear": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "exportCollegeReportPage",
+            "summary": "按本院导出权限查询一页成绩",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "major": {
+                        "type": "string"
+                      },
+                      "academicYear": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getStudentScoreDetail",
+            "summary": "查询成绩及其批次信息",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "object"
+                },
+                "batch": {
+                  "$ref": "#/components/schemas/ResultBatch"
+                }
+              },
+              "required": [
+                "row",
+                "batch"
+              ]
+            },
+            "sample": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getCollegeOverview",
+            "summary": "查询本院概览",
+            "role": "admin",
+            "args": [],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "getStatistics",
+            "summary": "按筛选维度分页统计体测成绩",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "college": {
+                    "type": "string"
+                  },
+                  "className": {
+                    "type": "string"
+                  },
+                  "major": {
+                    "type": "string"
+                  },
+                  "academicYear": {
+                    "type": "string"
+                  },
+                  "itemCode": {
+                    "type": "string"
+                  },
+                  "sex": {
+                    "type": "string"
+                  },
+                  "campus": {
+                    "type": "string"
+                  },
+                  "group": {
+                    "type": "string"
+                  },
+                  "chartSex": {
+                    "type": "string"
+                  },
+                  "chartGradeGroup": {
+                    "type": "string"
+                  },
+                  "year": {
+                    "type": "integer"
+                  },
+                  "grade": {
+                    "type": "integer"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "pageSize": {
+                    "type": "integer"
+                  },
+                  "chartPage": {
+                    "type": "integer"
+                  },
+                  "chartPageSize": {
+                    "type": "integer"
+                  },
+                  "includeCharts": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "exportStatistics",
+            "summary": "按导出权限查询体测统计",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "college": {
+                    "type": "string"
+                  },
+                  "className": {
+                    "type": "string"
+                  },
+                  "major": {
+                    "type": "string"
+                  },
+                  "academicYear": {
+                    "type": "string"
+                  },
+                  "itemCode": {
+                    "type": "string"
+                  },
+                  "sex": {
+                    "type": "string"
+                  },
+                  "campus": {
+                    "type": "string"
+                  },
+                  "group": {
+                    "type": "string"
+                  },
+                  "chartSex": {
+                    "type": "string"
+                  },
+                  "chartGradeGroup": {
+                    "type": "string"
+                  },
+                  "year": {
+                    "type": "integer"
+                  },
+                  "grade": {
+                    "type": "integer"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "pageSize": {
+                    "type": "integer"
+                  },
+                  "chartPage": {
+                    "type": "integer"
+                  },
+                  "chartPageSize": {
+                    "type": "integer"
+                  },
+                  "includeCharts": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getColleges",
+            "summary": "查询学院目录",
+            "role": "admin",
+            "args": [],
+            "returns": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "action": "saveCollege",
+            "summary": "新增或修改学院，修改时传版本号",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "name": "体育学院"
+              }
+            ]
+          },
+          {
+            "action": "setExemptWindow",
+            "summary": "更新轮次免测窗口，校验版本号",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "opens": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "closes": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reviewUntil": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "id",
+                  "version",
+                  "opens",
+                  "closes",
+                  "reviewUntil"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001",
+                "version": 1,
+                "opens": "2026-05-01T00:00:00+08:00",
+                "closes": "2026-05-10T00:00:00+08:00",
+                "reviewUntil": "2026-05-15T00:00:00+08:00"
+              }
+            ]
+          },
+          {
+            "action": "previewEmergencyCancellation",
+            "summary": "预览停办影响并返回快照令牌",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "sessionIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minItems": 1,
+                    "maxItems": 1000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "campus": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionIds",
+                  "reason"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "token": {
+                  "type": "string"
+                },
+                "sessionCount": {
+                  "type": "integer"
+                },
+                "bookingCount": {
+                  "type": "integer"
+                },
+                "studentCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "token",
+                "sessionCount",
+                "bookingCount",
+                "studentCount"
+              ]
+            },
+            "sample": [
+              {
+                "sessionIds": [
+                  "00000000-0000-4000-8000-000000000001"
+                ],
+                "reason": "场地临时停用"
+              }
+            ]
+          },
+          {
+            "action": "confirmEmergencyCancellation",
+            "summary": "校验预览令牌，按 requestId 幂等停办场次、取消待签到预约并通知学生",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "sessionIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "minItems": 1,
+                    "maxItems": 1000
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "campus": {
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "token": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "sessionIds",
+                  "reason",
+                  "requestId",
+                  "token"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "token": {
+                  "type": "string"
+                },
+                "sessionCount": {
+                  "type": "integer"
+                },
+                "bookingCount": {
+                  "type": "integer"
+                },
+                "studentCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "token",
+                "sessionCount",
+                "bookingCount",
+                "studentCount"
+              ]
+            },
+            "sample": [
+              {
+                "sessionIds": [
+                  "00000000-0000-4000-8000-000000000001"
+                ],
+                "reason": "场地临时停用",
+                "requestId": "00000000-0000-4000-8000-000000000001",
+                "token": "<预览返回的 token>"
+              }
+            ]
+          },
+          {
+            "action": "getArchivePage",
+            "summary": "按身份范围分页查询最新档案",
+            "role": "login",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "year": {
+                        "type": "string"
+                      },
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "search": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "exportArchivePage",
+            "summary": "按导出权限分页查询档案及原始快照",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "year": {
+                        "type": "string"
+                      },
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "search": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getArchiveVersionPage",
+            "summary": "按报告 ID 分页查询归档版本",
+            "role": "login",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reportId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "reportId"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "reportId": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "getArchiveChangePage",
+            "summary": "按报告 ID 分页查询修订及归档历史",
+            "role": "login",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reportId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "reportId"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "reportId": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "getArchiveDetail",
+            "summary": "按档案记录 ID 查询快照",
+            "role": "login",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "archiveAcademicYear",
+            "summary": "学校管理员生成学年归档，已有批次版本幂等跳过",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "year"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "releases": {
+                  "type": "integer"
+                },
+                "batches": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "releases",
+                "batches"
+              ]
+            },
+            "sample": [
+              {
+                "year": "2026—2027"
+              }
+            ]
+          },
+          {
+            "action": "getAutomationEventPage",
+            "summary": "分页查询自动通知事件",
+            "role": "super",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getHealthAlertPage",
+            "summary": "分页查询可见范围内的健康预警",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getAiSettings",
+            "summary": "读取 AI 设置及密钥配置状态",
+            "role": "super",
+            "args": [],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "getAutomationSettings",
+            "summary": "读取自动化规则和预警阈值",
+            "role": "super",
+            "args": [],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "runSystemChecks",
+            "summary": "立即运行系统检测任务",
+            "role": "super",
+            "args": [],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "testModelConnection",
+            "summary": "按服务端白名单验证指定模型的连通性",
+            "role": "super",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "ollama",
+                      "openai-compatible"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string"
+                  },
+                  "secretRef": {
+                    "type": "string",
+                    "pattern": "^FITNESS_LLM_[A-Z0-9_]+$"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 180
+                  }
+                },
+                "required": [
+                  "provider",
+                  "model",
+                  "endpoint",
+                  "secretRef",
+                  "timeoutSeconds"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "saveAiSettings",
+            "summary": "按版本保存 AI 模型配置",
+            "role": "super",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "ollama",
+                      "openai-compatible"
+                    ]
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "endpoint": {
+                    "type": "string"
+                  },
+                  "secretRef": {
+                    "type": "string",
+                    "pattern": "^FITNESS_LLM_[A-Z0-9_]+$"
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 180
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "template": {
+                    "type": "string"
+                  },
+                  "delayHours": {
+                    "type": "integer"
+                  },
+                  "maxRetries": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "model",
+                  "endpoint",
+                  "secretRef",
+                  "timeoutSeconds",
+                  "version",
+                  "enabled",
+                  "template",
+                  "delayHours",
+                  "maxRetries"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "saveAutomationSettings",
+            "summary": "按版本保存自动化规则和预警阈值",
+            "role": "super",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer"
+                  },
+                  "failedScore": {
+                    "type": "integer"
+                  },
+                  "declineDelta": {
+                    "type": "integer"
+                  },
+                  "exemptMin": {
+                    "type": "integer"
+                  },
+                  "exemptPercent": {
+                    "type": "integer"
+                  },
+                  "exemptDays": {
+                    "type": "integer"
+                  },
+                  "rules": {
+                    "type": "object",
+                    "properties": {
+                      "booking": {
+                        "type": "boolean"
+                      },
+                      "results": {
+                        "type": "boolean"
+                      },
+                      "advice": {
+                        "type": "boolean"
+                      },
+                      "review": {
+                        "type": "boolean"
+                      },
+                      "warning": {
+                        "type": "boolean"
+                      },
+                      "feedback": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "booking",
+                      "results",
+                      "advice",
+                      "review",
+                      "warning",
+                      "feedback"
+                    ]
+                  }
+                },
+                "required": [
+                  "version",
+                  "failedScore",
+                  "declineDelta",
+                  "exemptMin",
+                  "exemptPercent",
+                  "exemptDays",
+                  "rules"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "addAlertFollowup",
+            "summary": "新增健康预警跟进记录，previousId 对应最新跟进",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "processing",
+                      "resolved"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "id",
+                  "status",
+                  "note"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
+          },
+          {
+            "action": "getAlertFollowupPage",
+            "summary": "按预警 ID 分页查询健康预警跟进记录",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "id": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "findCredential",
+            "summary": "按学号/凭证找人及其预约",
+            "role": "staff",
+            "args": [
+              {
+                "type": "string",
+                "description": "学号或凭证"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/AdminBooking"
+            },
+            "sample": [
+              "20260100"
+            ]
+          },
+          {
+            "action": "changeBooking",
+            "summary": "签到 / 取消预约",
+            "role": "staff",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "description": "预约 id"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "checkin",
+                  "cancel"
+                ]
+              },
+              {
+                "type": "integer",
+                "description": "版本号"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/AdminBooking"
+            },
+            "sample": [
+              "<bookingId>",
+              "checkin",
+              1
+            ]
+          },
+          {
+            "action": "addCheckinException",
+            "summary": "登记签到异常（只留记录，不改变签到状态；教师限负责校区）",
+            "role": "staff",
+            "args": [
+              {
+                "$ref": "#/components/schemas/CheckinExceptionInput"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/CheckinExceptionSaved"
+            },
+            "sample": [
+              {
+                "bookingId": "<bookingId>",
+                "reason": "学生迟到 10 分钟"
+              }
+            ]
           }
         ]
       }
@@ -4085,38 +6134,17 @@
             "role": "student",
             "args": [
               {
-                "type": "object",
-                "properties": {
-                  "date": {
-                    "type": "string",
-                    "format": "date"
-                  },
-                  "page": {
-                    "type": "integer"
-                  },
-                  "period": {
-                    "type": "string",
-                    "enum": [
-                      "all",
-                      "am",
-                      "pm"
-                    ]
-                  },
-                  "retestReportId": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "补考上下文（#76）：本人已发布原成绩 id，仅返回该轮次补测场次；普通预约/改约不传"
-                  }
-                }
+                "$ref": "#/components/schemas/SlotBrowserQuery"
               }
             ],
             "returns": {
-              "$ref": "#/components/schemas/SimplePage"
+              "$ref": "#/components/schemas/SlotBrowserResult"
             },
             "sample": [
               {
                 "date": "2026-05-30",
-                "page": 1
+                "page": 1,
+                "pageSize": 20
               }
             ]
           },
@@ -4348,7 +6376,7 @@
         "tags": [
           "成绩与建议"
         ],
-        "summary": "成绩与建议（5 个 action）",
+        "summary": "成绩与建议（15 个 action）",
         "description": "学生本人成绩、数据分析、运动建议\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "fitness_dispatch",
         "security": [
@@ -4373,7 +6401,17 @@
                       "getReport",
                       "getReportPage",
                       "getMyAnalysis",
-                      "getMyAdvice"
+                      "getMyAdvice",
+                      "getArchivePage",
+                      "exportArchivePage",
+                      "getArchiveVersionPage",
+                      "getArchiveChangePage",
+                      "getArchiveDetail",
+                      "archiveAcademicYear",
+                      "getAdviceStatus",
+                      "getMyComparison",
+                      "getAdviceWeekLog",
+                      "saveAdviceWeekLog"
                     ]
                   },
                   "args": {
@@ -4504,6 +6542,342 @@
             "sample": [
               "<reportId>"
             ]
+          },
+          {
+            "action": "getArchivePage",
+            "summary": "按身份范围分页查询最新档案",
+            "role": "login",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "year": {
+                        "type": "string"
+                      },
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "search": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "exportArchivePage",
+            "summary": "按导出权限分页查询档案及原始快照",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "year": {
+                        "type": "string"
+                      },
+                      "college": {
+                        "type": "string"
+                      },
+                      "className": {
+                        "type": "string"
+                      },
+                      "search": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getArchiveVersionPage",
+            "summary": "按报告 ID 分页查询归档版本",
+            "role": "login",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reportId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "reportId"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "reportId": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "getArchiveChangePage",
+            "summary": "按报告 ID 分页查询修订及归档历史",
+            "role": "login",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "reportId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "reportId"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/SimplePage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20,
+                "reportId": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "getArchiveDetail",
+            "summary": "按档案记录 ID 查询快照",
+            "role": "login",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "id": "00000000-0000-4000-8000-000000000001"
+              }
+            ]
+          },
+          {
+            "action": "archiveAcademicYear",
+            "summary": "学校管理员生成学年归档，已有批次版本幂等跳过",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "year": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "year"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "releases": {
+                  "type": "integer"
+                },
+                "batches": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "releases",
+                "batches"
+              ]
+            },
+            "sample": [
+              {
+                "year": "2026—2027"
+              }
+            ]
+          },
+          {
+            "action": "getAdviceStatus",
+            "summary": "查询报告的运动处方状态",
+            "role": "student",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          {
+            "action": "getMyComparison",
+            "summary": "查询本人同类群体对比",
+            "role": "student",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              "00000000-0000-4000-8000-000000000001",
+              "grade",
+              1
+            ]
+          },
+          {
+            "action": "getAdviceWeekLog",
+            "summary": "查询个人处方周日志",
+            "role": "student",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "reportId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "week": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "reportId",
+                  "week"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            },
+            "sample": [
+              {
+                "reportId": "00000000-0000-4000-8000-000000000001",
+                "week": 1
+              }
+            ]
+          },
+          {
+            "action": "saveAdviceWeekLog",
+            "summary": "按处方及日志版本保存本人周日志",
+            "role": "student",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "reportId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "week": {
+                    "type": "integer"
+                  },
+                  "planId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "completed": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "reportId",
+                  "week",
+                  "planId",
+                  "completed",
+                  "note",
+                  "version"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object"
+            }
           }
         ]
       }

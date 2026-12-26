@@ -1,6 +1,6 @@
 # OpenAPI 规范与契约测试
 
-把云函数 HTTP 接口整理成 OpenAPI 3.1 规范，并拿规范去**真实调用**每个接口验证。
+用 OpenAPI 3.1 记录云函数 HTTP 接口，并通过源码覆盖检查和集成测试验证。
 
 ---
 
@@ -8,11 +8,11 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `openapi.json` | OpenAPI 3.1 规范（87 KB，5 个 path，66 个 action，62 个 schema） |
+| `openapi.json` | OpenAPI 3.1 规范，含 5 个云函数入口 |
 | `接口清单.md` | 人读表格（自动生成，给队友看） |
 | `build_spec.py` | 生成器：改完这里重新生成上面两个 |
-| `validate_spec.py` | 规范自检 15 项 |
-| `contract_test.py` | 契约测试 73 项（按规范真调接口） |
+| `validate_spec.py` | 规范结构、生成产物和源码动作覆盖检查 |
+| `contract_test.py` | 旧版 mock 契约测试 |
 | `extract_actions.py` | 辅助：从源码扫 group→action 全集，用来核对有没有漏文档 |
 
 ---
@@ -42,7 +42,7 @@ content-type: application/json
 **HTTP 状态码恒为 200** —— 业务错误也放 body 里。这是 `backend/runtime.ts`
 的 `http()` 决定的，前端也依赖这个行为。
 
-所以规范里 5 个 path 各有 66 个 action，action 清单放在每个 operation 的
+每个云函数的 action 清单放在 operation 的
 `x-actions` 扩展字段里（OpenAPI 没有更好的表达 RPC action 的方式）。
 
 ```jsonc
@@ -79,7 +79,9 @@ content-type: application/json
 改完 `build_spec.py` 里的 `ACTIONS` 表后：
 
 ```powershell
+python extract_actions.py
 python build_spec.py
+python validate_spec.py
 ```
 
 会同时重新生成 `openapi.json` 和 `接口清单.md`。
@@ -94,25 +96,9 @@ python build_spec.py
 python validate_spec.py
 ```
 
-检查 15 项：
-
-```
-✓ OpenAPI 版本是 3.1.x
-✓ info 有 title / version / description
-✓ tags 有定义
-✓ 每个 operation 都有 operationId / requestBody / responses / x-actions
-✓ operationId 全局唯一
-✓ 所有 $ref 能解析（当前 133 处）
-✓ action 唯一、都有描述
-✓ 与源码交叉核对：代码里有但文档漏了的会报出来
-✓ 写操作是否注明版本号/幂等键
-```
-
-**最有价值的是第 8 项**：`validate_spec.py` 里有一份从
-`cloudfunctions/backend/index.ts` 人工核对出来的动作表，
-文档多一个少一个都会报错。以后接口加了新 action，忘了更新文档会立刻发现。
-
-当前结果：**15/15 通过，66 个 action 与源码完全一致。**
+CI 核对 OpenAPI 结构、引用、动作权限和版本约定，并检查生成产物是否与定义一致。
+`validate_spec.py` 从后端路由分支提取 action，与 `x-actions` 双向比较。新增、改名或删除 action 时，需要同步更新定义、动作清单和生成产物。
+补测数据库集成测试会把 `getSlotBrowser` 的 OpenAPI 示例直接发给后端，校验请求及分页返回。
 
 ### ② 契约测试（真调接口 + 校验 schema）
 
@@ -133,7 +119,7 @@ python contract_test.py
 5. 再跑 7 个负面场景
 ```
 
-当前结果：**73/73 通过，0 跳过。**
+此脚本依赖旧版独立 mock 服务，适用于该 mock 支持的接口。当前 CI 使用云函数 SQL 集成测试验证真实后端。
 
 包含的负面场景：
 

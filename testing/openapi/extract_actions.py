@@ -1,81 +1,53 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""从 cloudfunctions 源码里抽出 group → action 全集，作为 OpenAPI 的事实来源。"""
+"""从云函数路由分支提取公开 action，用于检查 OpenAPI 覆盖率。"""
 
-import io
 import json
-import os
 import re
+from pathlib import Path
 
-ROOT = r"E:\C++\school-wechat\cloudfunctions"
+HERE = Path(__file__).resolve().parent
+BACKEND = HERE.parents[1] / "cloudfunctions" / "backend"
+NAME = r"'([a-zA-Z]\w*)'"
+ACTION_LIST = r"\[('\w+'(?:,\s*'\w+')*)\]\.includes\(action\)"
 
 
-def read(*parts):
-    return io.open(os.path.join(ROOT, *parts), encoding="utf-8").read()
+def actions_in(source):
+    names = set(re.findall(r"(?:case\s+|action\s*===\s*)" + NAME, source))
+    for values in re.findall(ACTION_LIST, source):
+        names.update(re.findall(NAME, values))
+    return names
 
 
-def main():
-    src = read("backend", "index.ts")
-    admin_src = read("backend", "admin.ts")
-    exempt_src = read("backend", "exemptions.ts")
-    auth_src = read("backend", "auth.ts")
-    pages_src = read("backend", "query-pages.ts")
-    imp_src = read("backend", "impersonation.ts")
-    analysis_src = read("backend", "analysis.ts")
-
-    out = {}
-
-    # ── auth：index.ts 里 switch(action) 的 case ──
-    m = re.search(r"if\(group==='auth'\)\{(.*?)\}else if", src, re.S)
-    auth_block = m.group(1) if m else ""
-    auth_actions = re.findall(r"case '(\w+)'", auth_block)
-    # login/refresh/logout 在最前面单独处理
-    head = src[:src.find("if(group==='auth'&&action==='login')") + 800]
-    for a in ("login", "refresh", "logout", "startImpersonation", "endImpersonation"):
-        if a not in auth_actions:
-            auth_actions.append(a)
-    out["auth"] = sorted(set(auth_actions))
-
-    # ── admin / checkin：admin.dispatch + exemptions + query-pages ──
-    admin_actions = [
-        "getSessions", "getSession", "saveSession", "setSessionState",
-        "getBookings", "getBookingPage", "getStudents", "updateStudents",
-        "importStudents", "getResultBatches", "setPublished",
-        "previewImport", "confirmImport", "reviseReport", "getReportRevisions",
-        "getOverview", "getStudentPage", "getSessionPage", "getResultBatchPage",
-        "getResultBatch", "getRounds", "createRound", "cleanupExpired",
-    ]
-    exempt_actions = sorted(set(re.findall(r"case '(\w+)'", exempt_src)))
-    out["admin"] = sorted(set(admin_actions) | set(exempt_actions) | {
-        "getSessionOptionPage", "getWorkbenchPage",
-    })
-    out["checkin"] = ["findCredential", "changeBooking", "getSessions", "getBookingPage"]
-
-    # ── appointment ──
-    appt = re.search(r"else if\(group==='appointment'\)\{(.*?)\}else if", src, re.S)
-    appt_block = appt.group(1) if appt else ""
-    out["appointment"] = sorted(set(re.findall(r"'([a-zA-Z]\w+)'", appt_block)))
-
-    # ── fitness ──
-    fit = src[src.find("group==='fitness'"):]
-    out["fitness"] = sorted(set(re.findall(r"action==='(\w+)'", fit[:3000])))
-
-    # 打印
-    total = 0
-    for g in ("auth", "admin", "checkin", "appointment", "fitness"):
-        acts = out[g]
-        total += len(acts)
-        print("  %-12s %2d 个" % (g, len(acts)))
-        for i in range(0, len(acts), 4):
-            print("     " + ", ".join(acts[i:i + 4]))
-    print()
-    print("  合计 %d 个 action" % total)
-
-    with io.open(os.path.join(os.path.dirname(__file__), "actions.json"), "w",
-                 encoding="utf-8", newline="\n") as fp:
-        json.dump(out, fp, ensure_ascii=False, indent=2)
-    print("  已写出 actions.json")
+def extract_actions():
+    source = (BACKEND / "index.ts").read_text(encoding="utf-8")
+    auth_head, dispatch = source.split("if(group==='auth'){", 1)
+    auth, admin, appointment, fitness = re.split(
+        r"}else if\(group==='(?:admin'\|\|group==='checkin|appointment|fitness)'\)\{",
+        dispatch,
+    )
+    out = {
+        "auth": actions_in(auth),
+        "admin": actions_in((BACKEND / "admin.ts").read_text(encoding="utf-8")),
+        "checkin": set(),
+        "appointment": actions_in(appointment),
+        "fitness": actions_in(fitness.split("}else bad('未知云函数')", 1)[0]),
+    }
+    # 顶层路由和签到子集。按每个 group 的条件分别提取，避免把共用分派函数的操作归错组。
+    for line in (auth_head + admin).splitlines():
+        for group, condition in re.findall(
+            r"group==='(\w+)'&&(!?\['\w+'(?:,\s*'\w+')*\]\.includes\(action\)|action==='\w+')",
+            line,
+        ):
+            out[group].update(actions_in(condition))
+        shared_groups = re.search(r"\[('\w+',\s*'\w+')\]\.includes\(group\)&&", line)
+        if shared_groups:
+            for group in re.findall(NAME, shared_groups[1]):
+                out[group].update(actions_in(line[shared_groups.end():]))
+    return {group: sorted(actions) for group, actions in out.items()}
 
 
 if __name__ == "__main__":
-    main()
+    (HERE / "actions.json").write_text(
+        json.dumps(extract_actions(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )

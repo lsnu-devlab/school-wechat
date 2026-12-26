@@ -13,6 +13,7 @@
   </view>
   <t-icon wx:if="{{retestEntry.url}}" name="chevron-right" size="32rpx" color="#168676" />
 </view>
+<t-button wx:if="{{retestEntry.status === 'pending'}}" theme="primary" variant="text" bind:tap="openOtherRetestSessions">查看其他补测场次</t-button>
 <view class="entries" wx:if="{{selected.id}}">
   <view class="entry"><t-button theme="primary" variant="text" icon="chart-bar" block custom-style="width:100%;margin:0;box-sizing:border-box;" bind:tap="goAnalysis">数据分析</t-button></view>
   <view class="entry"><t-button theme="primary" variant="text" icon="flag" block custom-style="width:100%;margin:0;box-sizing:border-box;" bind:tap="goAdvice">提升建议</t-button></view>

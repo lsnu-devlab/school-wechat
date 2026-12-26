@@ -14,12 +14,12 @@ const {createCrypto,hash} = require('../../dist/.build/cloudfunctions/backend/cr
 const {createAuthProvider}=require('./auth-provider.cjs')
 const {campusOfCollege}=require('../../dist/.build/shared/campus')
 const {evaluateReport} = require('../../../miniprogram/domain/scoring.ts')
-const {createLocalRetestPreview}=require('./local-retest.cjs')
+const {createLocalRetestFromEnvironment}=require('./local-retest.cjs')
 const key = 'cd'.repeat(32), crypto = createCrypto(key)
 let db,backend
 const localDevelopment=process.env.SPORTS_LOCAL_DEV==='1'
 // 仅本地演示：按登录令牌记录“选了哪份补测报告→约了哪张单”，模拟 #52 预约后的状态回写。状态机见 local-retest.cjs。
-const withLocalRetest=createLocalRetestPreview({enabled:localDevelopment,forcedState:process.env.SPORTS_RETEST_STATE||'eligible'})
+const withLocalRetest=createLocalRetestFromEnvironment(process.env)
 async function reset(){
   if(db)await db.close()
   withLocalRetest.reset()

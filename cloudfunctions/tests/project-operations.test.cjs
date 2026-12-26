@@ -266,6 +266,9 @@ test('签到后已签到数与签到率更新，且与预约名单筛选一致',
   const noPerm=await makeAdmin('ck-college-noperm',{college:'体育学院',permissions:['students.view']})
   failure(await as(noPerm)('admin','getProjectUsage',{page:1,pageSize:20}),'FORBIDDEN')
   ok(await as(s2)('appointment','abandonBooking',b2.id,{requestId:randomUUID()}))
+  const abandoned=ok(await as(admin)('admin','getBookingPage',{page:1,pageSize:20})).items.find(row=>row.id===b2.id)
+  assert.equal(abandoned.status,'withdrawn')
+  assert.equal(abandoned.checkedInAt,undefined)
   const released=ok(await as(admin)('admin','getProjectUsage',{page:1,pageSize:20}))
   assert.deepEqual(released.summary,{quota:6,occupied:2,remaining:4,checkedIn:2,checkInRate:100})
   const remaining=(await db.query("SELECT remaining,backfill_remaining FROM fitness.session_item_attendance WHERE session_id=$1 AND item_code='vital'",[slotId])).rows[0]

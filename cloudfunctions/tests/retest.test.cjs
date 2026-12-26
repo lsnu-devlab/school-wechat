@@ -166,6 +166,12 @@ test('补测场次与普通场次互斥；补测预约校验原成绩/项目/名
   const plain=ok(await sa('appointment','getSlotBrowser',[{page:1,pageSize:20,period:'all',date:day}]))
   assert(plain.items.some(row=>row.id===normal1.id))
   assert(plain.items.every(row=>row.id!==retest1.id&&row.id!==retest2.id),'普通时段不开放补测场次')
+  // 用生成的文档示例直接请求已登录后端，防止必填分页参数再次漏写。
+  const openapi=require('../../testing/openapi/openapi.json')
+  const {sample}=openapi.paths['/appointment'].post['x-actions'].find(item=>item.action==='getSlotBrowser')
+  const documented=ok(await sa('appointment','getSlotBrowser',sample))
+  assert.equal(documented.pageSize,sample[0].pageSize)
+  assert(Array.isArray(documented.calendar))
   const retestView=ok(await sa('appointment','getSlotBrowser',[{page:1,pageSize:20,period:'all',date:day,retestReportId:reportA}]))
   assert.deepEqual(retestView.items.map(row=>row.id).sort(),[retest1.id,retest2.id].sort())
   assert(retestView.items.every(row=>row.isRetest===true))
@@ -211,6 +217,12 @@ test('补测预约：与原预约共存、不限次数、取消释放、项目�
   const stored=(await db.query('SELECT retest_report_id FROM fitness.bookings WHERE id=$1',[first.id])).rows[0]
   assert.equal(String(stored.retest_report_id),reportA)
   // 幂等：同一 requestId 重放返回同一补测预约，不重复占名额。
+  const pending=ok(await sa('fitness','getReport',[reportA])).retest
+  assert.equal(pending.status,'pending')
+  assert.equal(pending.pendingBookingId,first.id)
+  const nextSlots=ok(await sa('appointment','getSlotBrowser',[{page:1,pageSize:20,date:day,retestReportId:reportA}]))
+  assert.equal(nextSlots.items.find(row=>row.id===retest1.id).activeBookingId,first.id)
+  assert.equal(nextSlots.items.find(row=>row.id===retest2.id).activeBookingId,'')
   const retest2Request=randomUUID()
   const second=ok(await sa('appointment','createBooking',{slotId:retest2.id,itemCodes:['vital'],retestReportId:reportA,requestId:retest2Request}))
   const replayed=ok(await sa('appointment','createBooking',{slotId:retest2.id,itemCodes:['vital'],retestReportId:reportA,requestId:retest2Request}))

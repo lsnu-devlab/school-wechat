@@ -6,17 +6,20 @@ export const attendanceOptions = [
   { value: 'pending', label: '待签到' },
   { value: 'signed', label: '已签到' },
 ]
-export function isSigned(status: BookingStatus): boolean {
-  return ['checked_in', 'entered', 'completed', 'withdrawn'].includes(status)
+export function isSigned(status: BookingStatus, checkedInAt?: string | null): boolean {
+  return status === 'withdrawn'
+    ? Boolean(checkedInAt)
+    : ['checked_in', 'entered', 'completed'].includes(status)
 }
 export function matchesAttendance(
   status: BookingStatus,
   filter: string,
+  checkedInAt?: string | null,
 ): boolean {
   return (
     filter === 'all' ||
     (filter === 'pending'
       ? status === 'reserved'
-      : filter === 'signed' && isSigned(status))
+      : filter === 'signed' && isSigned(status, checkedInAt))
   )
 }

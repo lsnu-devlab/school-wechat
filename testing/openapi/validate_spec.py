@@ -24,37 +24,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPEC = os.path.join(HERE, "openapi.json")
 
-# ── 代码事实（从 cloudfunctions 源码人工核对后的结果）──
-CODE_ACTIONS = {
-    "auth": [
-        "bindStudent", "endImpersonation", "getAccounts", "getAdminContact",
-        "getSession", "getStudent", "linkAccount", "login", "logout",
-        "provisionAccount", "refresh", "resetPassword", "setAccountDisabled",
-        "startImpersonation",
-    ],
-    "admin": [
-        "cleanupExpired", "confirmImport", "createRound", "getBookingPage",
-        "getBookings", "getCheckinExceptionPage", "getExemptionDetail",
-        "getExemptionPage", "getOverview", "getProjectUsage",
-        "getReportRevisions", "getResultBatch", "getResultBatchPage",
-        "getResultBatches", "getRetestCoveragePage", "getRounds", "getSession", "getSessionOptionPage",
-        "getSessionPage", "getSessions", "getStudentPage", "getStudents",
-        "getWorkbenchPage", "importStudents", "previewImport",
-        "reviewExemption", "reviseReport", "saveSession", "setAdminContact",
-        "setPublished", "setSessionState", "updateStudents",
-    ],
-    "checkin": ["addCheckinException", "changeBooking", "findCredential", "getBookingPage",
-                "getCheckinExceptionPage", "getSessions"],
-    "appointment": [
-        "abandonBooking", "cancelBooking", "createBooking", "getBooking",
-        "getBookingPage", "getBookings", "getExemptRounds", "getMyExemptions",
-        "getSlot", "getSlotBrowser", "getSlots", "rescheduleBooking",
-        "submitExemption", "withdrawExemption",
-    ],
-    "fitness": [
-        "getMyAdvice", "getMyAnalysis", "getReport", "getReportPage", "getReports",
-    ],
-}
+from build_spec import build, render_markdown
+from extract_actions import extract_actions
 
 PASS, FAIL = [], []
 
@@ -104,6 +75,13 @@ def main():
         print("  × 找不到 openapi.json，先跑 build_spec.py")
         return 1
     spec = json.load(io.open(SPEC, encoding="utf-8"))
+
+    with io.open(os.path.join(HERE, "接口清单.md"), encoding="utf-8") as fp:
+        markdown = fp.read()
+    if spec == build() and markdown == render_markdown(spec):
+        ok("生成产物与源定义一致")
+    else:
+        bad("生成产物与源定义一致", "请重新运行 build_spec.py")
 
     # ① 版本与 info
     ver = spec.get("openapi", "")
@@ -195,6 +173,8 @@ def main():
         bad("action 唯一", "重复 %d 个" % len(dup_act))
     else:
         ok("action 唯一", "%d 个" % total)
+    if no_role:
+        bad("action 有权限标注", "缺 %d 个" % len(no_role))
     if no_desc:
         bad("action 有描述", "缺 %d 个" % len(no_desc))
     else:
@@ -208,7 +188,11 @@ def main():
         documented[p.lstrip("/")] = {a["action"] for a in item["post"]["x-actions"]}
 
     mismatch = False
-    for g, acts in CODE_ACTIONS.items():
+    code_actions = extract_actions()
+    with io.open(os.path.join(HERE, "actions.json"), encoding="utf-8") as fp:
+        if json.load(fp) != code_actions:
+            bad("动作清单与源码一致", "请重新运行 extract_actions.py")
+    for g, acts in code_actions.items():
         doc = documented.get(g, set())
         missing = sorted(set(acts) - doc)
         extra = sorted(doc - set(acts))

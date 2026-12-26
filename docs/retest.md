@@ -32,7 +32,7 @@
 
 | status | 条件 | `reasonText` 示例 | 前端 |
 | --- | --- | --- | --- |
-| `pending` | 本轮补测场次存在尚未结束的有效补测预约（`reserved`/`checked_in`），直到该场次 `end_at` | 已预约补测，请按预约时间到场（带 `pendingBookingId`） | 显示待补测，可查看预约 |
+| `pending` | 本轮补测场次存在尚未结束的有效补测预约（`reserved`/`checked_in`），直到该场次 `end_at` | 已预约补测，请按预约时间到场（带 `pendingBookingId`） | 可查看已有预约，也可浏览同轮其他补测场次 |
 | `eligible` | 本轮有该学生可见的补测场次且当前可约（`state='open'`、已到开放时间、名额/补位剩>0） | 本次体测可申请补测，请在补测时段内预约 | 显示可预约入口 |
 | `no_session` | 本轮补测场次尚不可约（未到开放时间、已满、暂停或未安排） | 补测场次暂无可预约名额…/本轮暂未安排补测场次 | 说明卡片（不可点） |
 | `closed` | 本轮补测场次已全部结束 | 本轮补测已结束 | 隐藏入口 |
@@ -45,6 +45,7 @@
 ### 3.2 小程序预约链路（`miniprogram/pages/booking-confirm/booking-confirm.ts`）
 
 - 仍由成绩页补考入口写 `globalData.retestReportId` → 场次页透传 `retestReportId` → 选场带 `&retest=1&reportId=…` → 确认页提示「当前为补测预约」。
+- 「查看其他补测场次」沿用当前成绩进入选场页。已有有效预约的场次显示「查看预约」，其他场次继续按开放时间和项目名额展示。
 - 确认页 `submit()`：仅当**补测语境且非改约**（`!bookingId && retest && retestReportId`）时在 `createBooking` 入参带 `retestReportId`；普通预约与改约不带。成功后清 `globalData.retestReportId`；取消/重新预约/改约等上下文清理沿用前置提交。
 - 补测预约详情（预约详情页 `booking.retest===true`）显示「补测预约」说明卡片；`actions.reschedule=false`（不提供改约按钮）。
 - 补测预约与原预约一样占用项目名额、可签到；`booking.retest` 由 `booking()` 映射（`retest_report_id IS NOT NULL`）。

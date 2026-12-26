@@ -16,6 +16,14 @@ Component({
       await loadResource(this, () => resultService.getReport(this.data.id),
         (value) => this.setData(value), (report) => ({ report, retestEntry: getRetestEntry(report) }))
     },
+    openOtherRetestSessions() {
+      const reportId = this.data.id
+      if (!reportId || this.data.retestEntry.status !== 'pending') return
+      const { globalData } = getApp<IAppOption>()
+      globalData.retestReportId = reportId
+      globalData.bookingToChange = ''
+      navigate(routes.sessions)
+    },
     openRetest() {
       const entry = this.data.retestEntry
       if (!entry.url) return

@@ -199,11 +199,8 @@ add("appointment", "getSlots", "可预约场次列表（只返回未结束的）
 add("appointment", "getSlot", "单个场次详情",
     [S(format="uuid")], R("TestSlot"), "student", ["<slotId>"])
 add("appointment", "getSlotBrowser", "按日期浏览场次（学生端选场次用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）",
-    [{"type": "object", "properties": {"date": S(format="date"), "page": S("integer"),
-                                      "period": S(enum=["all", "am", "pm"]),
-                                      "retestReportId": S(format="uuid",
-                                          description="补考上下文（#76）：本人已发布原成绩 id，仅返回该轮次补测场次；普通预约/改约不传")}}],
-    R("SimplePage"), "student", [{"date": "2026-05-30", "page": 1}])
+    [R("SlotBrowserQuery")], R("SlotBrowserResult"), "student",
+    [{"date": "2026-05-30", "page": 1, "pageSize": 20}])
 add("appointment", "getBookings", "我的预约（status=active 只看有效）",
     [{"type": "object", "properties": {
         "status": S(enum=["active"]), "slotId": S(format="uuid")}}],
@@ -254,6 +251,172 @@ add("fitness", "getMyAdvice", "我的运动建议：短板、四周训练计划�
 # ══════════════════════════════════════════════════════════════
 #  components.schemas
 # ══════════════════════════════════════════════════════════════
+# 后台、消息和档案接口。分页参数使用与客户端一致的对象。
+def fields(properties, *required):
+    schema = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = list(required)
+    return schema
+
+
+def page_fields(properties, *required):
+    return {"allOf": [R("PageQuery"), fields(properties, *required)]}
+
+
+uuid = S(format="uuid")
+int_value = S("integer")
+page_example = {"page": 1, "pageSize": 20}
+example_id = "00000000-0000-4000-8000-000000000001"
+versioned = {"id": uuid, "version": int_value}
+id_arg = fields({"id": uuid}, "id")
+report_arg = fields({"reportId": uuid, "week": int_value}, "reportId", "week")
+org_filters = {name: S() for name in ("college", "className", "major", "academicYear")}
+score_filters = {
+    **org_filters, "batchId": uuid, "studentId": uuid, "sex": S(),
+    "collegeYear": int_value, "published": S(), "itemCode": S(),
+    "sort": S(), "direction": S(), "flag": S(),
+    **{key: S("number") for key in ("minScore", "maxScore", "minItemScore", "maxItemScore", "difference")},
+}
+for action, summary, query in [
+    ("getStudentClassPage", "学生名单班级分页", page_fields({"college": S()})),
+    ("getStudentScoreClassPage", "按成绩权限查询班级分页", page_fields({"college": S()})),
+    ("getStudentScoreBatchPage", "按成绩权限查询批次分页", page_fields({"college": S()})),
+    ("getStudentScorePage", "成绩明细筛选分页", page_fields(score_filters)),
+    ("exportStudentScorePage", "按导出权限查询一页成绩明细", page_fields(score_filters)),
+    ("getCollegeClassPage", "查询本院班级分页", R("PageQuery")),
+    ("getCollegeReportPage", "查询本院成绩分页", page_fields(org_filters)),
+    ("exportCollegeReportPage", "按本院导出权限查询一页成绩", page_fields(org_filters)),
+]:
+    add("admin", action, summary, [query], R("SimplePage"), "admin", [page_example])
+add("admin", "getStudentScoreDetail", "查询成绩及其批次信息",
+    [page_fields({"id": uuid}, "id")], fields({"row": OBJ(), "batch": R("ResultBatch")}, "row", "batch"),
+    "admin", [{"id": example_id, **page_example}])
+add("admin", "getCollegeOverview", "查询本院概览", [], OBJ(), "admin")
+for action, summary in [
+    ("getStatistics", "按筛选维度分页统计体测成绩"),
+    ("exportStatistics", "按导出权限查询体测统计"),
+]:
+    query = {**org_filters, **{key: S() for key in ("itemCode", "sex", "campus", "group", "chartSex", "chartGradeGroup")},
+             **{key: int_value for key in ("year", "grade", "page", "pageSize", "chartPage", "chartPageSize")},
+             "includeCharts": S("boolean")}
+    add("admin", action, summary, [fields(query)], OBJ(), "admin", [page_example])
+add("admin", "getColleges", "查询学院目录", [], S("array", items=OBJ()), "admin")
+add("admin", "saveCollege", "新增或修改学院，修改时传版本号",
+    [fields({**versioned, "name": S()}, "name")], OBJ(), "admin", [{"name": "体育学院"}])
+add("admin", "setExemptWindow", "更新轮次免测窗口，校验版本号",
+    [fields({**versioned, **{key: S(format="date-time") for key in ("opens", "closes", "reviewUntil")}},
+            "id", "version", "opens", "closes", "reviewUntil")], OBJ(), "admin",
+    [{"id": example_id, "version": 1, "opens": "2026-05-01T00:00:00+08:00",
+      "closes": "2026-05-10T00:00:00+08:00", "reviewUntil": "2026-05-15T00:00:00+08:00"}])
+
+emergency_fields = {"sessionIds": S("array", items=uuid, minItems=1, maxItems=1000),
+                    "reason": S(minLength=1, maxLength=200), "campus": S()}
+emergency_result = fields({"token": S(), "sessionCount": int_value, "bookingCount": int_value,
+                           "studentCount": int_value}, "token", "sessionCount", "bookingCount", "studentCount")
+emergency_sample = {"sessionIds": [example_id], "reason": "场地临时停用"}
+add("admin", "previewEmergencyCancellation", "预览停办影响并返回快照令牌",
+    [fields(emergency_fields, "sessionIds", "reason")], emergency_result, "admin", [emergency_sample])
+add("admin", "confirmEmergencyCancellation", "校验预览令牌，按 requestId 幂等停办场次、取消待签到预约并通知学生",
+    [fields({**emergency_fields, "requestId": uuid, "token": S(maxLength=64)},
+            "sessionIds", "reason", "requestId", "token")], emergency_result, "admin",
+    [{**emergency_sample, "requestId": example_id, "token": "<预览返回的 token>"}])
+
+archive_filters = {key: S() for key in ("year", "college", "className", "search")}
+for group in ("admin", "fitness"):
+    for action, summary, query, sample, role in [
+        ("getArchivePage", "按身份范围分页查询最新档案", page_fields(archive_filters), page_example, "login"),
+        ("exportArchivePage", "按导出权限分页查询档案及原始快照", page_fields(archive_filters), page_example, "admin"),
+        ("getArchiveVersionPage", "按报告 ID 分页查询归档版本", page_fields({"reportId": uuid}, "reportId"),
+         {**page_example, "reportId": example_id}, "login"),
+        ("getArchiveChangePage", "按报告 ID 分页查询修订及归档历史", page_fields({"reportId": uuid}, "reportId"),
+         {**page_example, "reportId": example_id}, "login"),
+    ]:
+        add(group, action, summary, [query], R("SimplePage"), role, [sample])
+    add(group, "getArchiveDetail", "按档案记录 ID 查询快照", [id_arg], OBJ(), "login", [{"id": example_id}])
+    add(group, "archiveAcademicYear", "学校管理员生成学年归档，已有批次版本幂等跳过",
+        [fields({"year": S()}, "year")], fields({"releases": int_value, "batches": int_value}, "releases", "batches"),
+        "admin", [{"year": "2026—2027"}])
+
+for group, action, summary, role in [
+    ("auth", "getAccessLogPage", "查询访问审计记录", "super"),
+    ("auth", "getAccountStudentPage", "查询可关联账号的学生名单", "super"),
+    ("auth", "getMyFeedbackPage", "分页查询本人的反馈", "student"),
+    ("auth", "getFeedbackPage", "分页查询学生反馈", "admin"),
+    ("auth", "getMessagePage", "分页查询本人收到的消息", "login"),
+    ("auth", "getNotificationPage", "分页查询有管理权限的通知", "admin"),
+    ("admin", "getAutomationEventPage", "分页查询自动通知事件", "super"),
+    ("admin", "getHealthAlertPage", "分页查询可见范围内的健康预警", "admin"),
+]:
+    add(group, action, summary, [R("PageQuery")], R("SimplePage"), role, [page_example])
+for action, summary, role in [
+    ("getMyFeedbackDetail", "查看本人反馈详情", "student"),
+    ("getFeedbackDetail", "查看反馈详情", "admin"),
+    ("getMessage", "查看消息详情并按当前身份更新阅读状态", "login"),
+]:
+    add("auth", action, summary, [uuid], OBJ(), role, [example_id])
+for action, summary in [
+    ("getNotificationTargetPage", "分页预览通知接收对象"),
+    ("getNotificationReceipts", "分页查询通知送达及阅读记录"),
+]:
+    add("auth", action, summary, [page_fields({"id": uuid}, "id")], R("SimplePage"), "admin",
+        [{**page_example, "id": example_id}])
+add("auth", "getFeedbackQuota", "查询本人当日反馈额度", [], OBJ(), "student")
+add("auth", "submitFeedback", "提交学生反馈，按 requestId 去重",
+    [fields({"requestId": S(), "category": S(), "description": S(), "context": S()},
+            "requestId", "category", "description")], OBJ(), "student")
+add("auth", "handleFeedback", "按版本处理反馈，办结时填写回复",
+    [fields({**versioned, "status": S(), "reply": S()}, "id", "version", "status")], OBJ(), "admin")
+add("auth", "saveNotification", "保存通知草稿，更新时校验版本",
+    [fields({**versioned, "title": S(), "body": S(), "category": S(), "audience": S(),
+             "collegeIds": S("array", items=uuid), "target": OBJ()},
+            "title", "body", "category", "audience", "collegeIds")], OBJ(), "admin")
+add("auth", "publishNotification", "按版本发布通知并生成送达记录",
+    [fields(versioned, "id", "version")], OBJ(), "admin")
+add("auth", "setAccountAccess", "按账号版本更新管理范围和授权",
+    [fields({"accountId": uuid, "version": int_value, "role": {"type": ["string", "null"],
+              "enum": ["administrator", "college_administrator", "checkin_staff", None]}, "college": S(),
+             "campus": S(), "permissions": S("array", items=S())}, "accountId", "version", "role")],
+    OBJ(), "super")
+for action, summary in [
+    ("getAiSettings", "读取 AI 设置及密钥配置状态"),
+    ("getAutomationSettings", "读取自动化规则和预警阈值"),
+    ("runSystemChecks", "立即运行系统检测任务"),
+]:
+    add("admin", action, summary, [], OBJ(), "super")
+model_fields = {"provider": S(enum=["ollama", "openai-compatible"]), "model": S(), "endpoint": S(),
+                "secretRef": S(pattern="^FITNESS_LLM_[A-Z0-9_]+$"), "timeoutSeconds": S("integer", minimum=5, maximum=180)}
+add("admin", "testModelConnection", "按服务端白名单验证指定模型的连通性",
+    [fields(model_fields, *model_fields)], OBJ(), "super")
+ai_fields = {**model_fields, "version": int_value, "enabled": S("boolean"), "template": S(),
+             "delayHours": int_value, "maxRetries": int_value}
+add("admin", "saveAiSettings", "按版本保存 AI 模型配置",
+    [fields(ai_fields, *ai_fields)], OBJ(), "super")
+automation_fields = {key: int_value for key in ("version", "failedScore", "declineDelta", "exemptMin", "exemptPercent", "exemptDays")}
+rule_fields = {key: S("boolean") for key in ("booking", "results", "advice", "review", "warning", "feedback")}
+automation_fields["rules"] = fields(rule_fields, *rule_fields)
+add("admin", "saveAutomationSettings", "按版本保存自动化规则和预警阈值",
+    [fields(automation_fields, *automation_fields)], OBJ(), "super")
+add("admin", "addAlertFollowup", "新增健康预警跟进记录，previousId 对应最新跟进",
+    [fields({"id": uuid, "previousId": {"anyOf": [uuid, S("null")]},
+             "status": S(enum=["processing", "resolved"]), "note": S(minLength=2, maxLength=2000)},
+            "id", "status", "note")], OBJ(), "admin")
+add("admin", "getAlertFollowupPage", "按预警 ID 分页查询健康预警跟进记录",
+    [page_fields({"id": uuid}, "id")], R("SimplePage"), "admin", [{**page_example, "id": example_id}])
+add("fitness", "getAdviceStatus", "查询报告的运动处方状态", [uuid], OBJ(), "student", [example_id])
+add("fitness", "getMyComparison", "查询本人同类群体对比", [uuid, S(), int_value], OBJ(), "student", [example_id, "grade", 1])
+add("fitness", "getAdviceWeekLog", "查询个人处方周日志", [report_arg], OBJ(), "student",
+    [{"reportId": example_id, "week": 1}])
+week_log_fields = {"reportId": uuid, "week": int_value, "planId": uuid, "completed": S("boolean"),
+                   "note": S(maxLength=1000), "version": S("integer", minimum=0)}
+add("fitness", "saveAdviceWeekLog", "按处方及日志版本保存本人周日志",
+    [fields(week_log_fields, *week_log_fields)], OBJ(), "student")
+
+# 签到操作也实际经 admin.dispatch 暴露，沿用现场签到组的参数和返回结构。
+for entry in ACTIONS[:]:
+    if entry["group"] == "checkin" and entry["action"] in {"findCredential", "changeBooking", "addCheckinException"}:
+        ACTIONS.append({**entry, "group": "admin"})
+
+
 def schemas():
     string = {"type": "string"}
     num_or_null = {"type": ["number", "null"]}
@@ -280,6 +443,23 @@ def schemas():
                            "pageSize": {"type": "integer", "minimum": 1},
                            "search": string},
         },
+        "SlotBrowserQuery": fields({
+            "page": S("integer", minimum=1, maximum=100000),
+            "pageSize": S("integer", minimum=1, maximum=100),
+            "date": S(format="date"), "month": S(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+            "period": S(enum=["all", "am", "pm"], default="all"),
+            "bookingId": S(format="uuid", description="改约时传入原预约 ID"),
+            "retestReportId": S(format="uuid", description="补测时传入本人的原始成绩 ID，与 bookingId 互斥"),
+        }, "page", "pageSize"),
+        "SlotBrowserResult": fields({
+            "items": S("array", items={"allOf": [R("TestSlot"), fields({"activeBookingId": S()}, "activeBookingId")]}),
+            "calendar": S("array", items=fields({"date": S(format="date"), "remaining": int_value,
+                                                "status": S(enum=["open", "full", "paused", "closed"])})),
+            "months": fields({"first": S(), "last": S()}, "first", "last"),
+            "date": S(format="date"), "page": int_value, "pageSize": int_value, "total": int_value,
+            "booking": {"anyOf": [R("Booking"), S("null")]},
+            "bookingId": S(),
+        }, "items", "calendar", "months", "date", "page", "pageSize", "total", "booking", "bookingId"),
         "SimplePage": {
             "type": "object", "required": ["items", "total"],
             "properties": {"items": {"type": "array", "items": {}},
@@ -793,7 +973,7 @@ def schemas():
         },
         "Overview": {
             "type": "object",
-            "required": ["day", "booked", "signed", "pending", "pendingBatches"],
+            "required": ["day", "booked", "login", "pending", "pendingBatches"],
             "properties": {
                 "day": string, "booked": {"type": "integer"},
                 "signed": {"type": "integer"}, "pending": {"type": "integer"},

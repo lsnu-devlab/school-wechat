@@ -8,4 +8,5 @@
   </view>
   <t-icon wx:if="{{retestEntry.url}}" name="chevron-right" size="32rpx" color="#168676" />
 </view>
+<t-button wx:if="{{retestEntry.status === 'pending'}}" theme="primary" variant="text" bind:tap="openOtherRetestSessions">查看其他补测场次</t-button>
 </page-state></view>

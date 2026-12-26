@@ -217,7 +217,10 @@ async function confirm() {
               米的整数秒。
             </p>
             <p>
-              不留空、不补零。缺测、免测数据请另行核实；测量值低于最低计分档时保留待核分。
+              {{ meta.kind === 'retest'
+                ? '仅填实测项目。未测项目留空以保留原成绩，请勿补零。'
+                : '不留空、不补零。缺测、免测数据请另行核实。' }}
+              测量值低于最低计分档时保留待核分。
             </p>
             <div class="import-note">
               <CheckCircleIcon /><span

@@ -9,7 +9,7 @@ import { schoolAccess } from '../services/auth'
 import {managementService} from '../services/management'
 import type { AdminSession, AdminBooking } from '../services/admin'
 import type { BookingPage, BookingPageQuery } from '../../../miniprogram/admin/models'
-import { statusText } from '../../../miniprogram/admin/labels'
+import { bookingStatusText } from '../../../miniprogram/admin/labels'
 import { BOOKING_PROJECTS } from '../../../shared/booking-projects'
 import {
   attendanceOptions,
@@ -115,7 +115,7 @@ async function exportRows() {
       session?.location,
       itemText(item),
       ...(schoolAccess.value ? [item.credential] : []),
-      statusText[item.status],
+      bookingStatusText(item),
     ]}),
   ])
  })
@@ -202,7 +202,7 @@ onActivated(refresh)
                     ? 'default'
                     : 'primary'
             "
-            >{{ statusText[row.status as keyof typeof statusText] }}</t-tag
+            >{{ bookingStatusText(row) }}</t-tag
           ></template
         ></t-table
       >

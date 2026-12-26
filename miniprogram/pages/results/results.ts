@@ -100,6 +100,14 @@ Component({
       this.openReportPage(routes.result)
     },
     /** 补考入口：可跳转时先放好跨页上下文，再走统一导航。 */
+    openOtherRetestSessions() {
+      const reportId = this.data.selected?.id
+      if (!reportId || this.data.retestEntry.status !== 'pending') return
+      const { globalData } = getApp<IAppOption>()
+      globalData.retestReportId = reportId
+      globalData.bookingToChange = ''
+      navigate(routes.sessions)
+    },
     openRetest() {
       const entry = this.data.retestEntry
       if (!entry.url) return

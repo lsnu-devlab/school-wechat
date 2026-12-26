@@ -105,3 +105,14 @@ test('本地演示补考状态机：强制状态与 rotate 五态、关闭与重
   const plain=payload([report('report-a')])
   assert.equal(disabled('fitness',event('getReports'),plain),plain)
 })
+
+test('本地开发默认保留后端补测资格，只有显式指定有效状态才预览', () => {
+  const {createLocalRetestFromEnvironment} = require('./support/local-retest.cjs')
+  const report = {success:true,data:{id:'report',retest:{status:'ineligible',reasonText:'免测成绩'}}}
+  const event = {action:'getReport'}
+  for (const env of [{SPORTS_LOCAL_DEV:'1'}, {SPORTS_LOCAL_DEV:'1',SPORTS_RETEST_STATE:'typo'}, {SPORTS_RETEST_STATE:'eligible'}]) {
+    assert.strictEqual(createLocalRetestFromEnvironment(env)('fitness',event,report),report)
+  }
+  const preview = createLocalRetestFromEnvironment({SPORTS_LOCAL_DEV:'1',SPORTS_RETEST_STATE:'eligible'})
+  assert.equal(preview('fitness',event,report).data.retest.status,'eligible')
+})

@@ -1066,3 +1066,29 @@ test('学院账号预约查询：本院本校区、不显示预约码、无学�
   // 跨院参数被拒。
   expect((await call('admin', 'getBookingPage', [{ page: 1, pageSize: 20, college: '体育学院' }])).success).toBe(false)
 })
+
+test('预约名单和 CSV 区分签到前放弃与签到后放弃', async ({ page }) => {
+  await page.route('**/admin', async route => {
+    if (route.request().postDataJSON()?.action !== 'getBookingPage') return route.continue()
+    const response = await route.fetch()
+    const result = await response.json()
+    const [before, after] = result.data.items
+    result.data.items = [
+      { ...before, student: { ...before.student, name: '签到前放弃同学' }, status: 'withdrawn', checkedInAt: null },
+      { ...after, student: { ...after.student, name: '签到后放弃同学' }, status: 'withdrawn', checkedInAt: '2026-12-01T09:00:00+08:00' },
+    ]
+    result.data.total = 2
+    await route.fulfill({ response, json: result })
+  })
+  await page.goto('/#bookings')
+  const rows = page.locator('.table-wrap tbody tr')
+  await expect(rows.filter({ hasText: '签到前放弃同学' })).toContainText('已放弃')
+  await expect(rows.filter({ hasText: '签到后放弃同学' })).toContainText('已签到')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前名单' }).click()
+  const csv = parseCsv(await readFile((await (await download).path())!, 'utf8'))
+  expect(csv.slice(1).map(row => [row[1], row[9]])).toEqual([
+    ['签到前放弃同学', '已放弃'],
+    ['签到后放弃同学', '已签到'],
+  ])
+})
