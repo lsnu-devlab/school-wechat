@@ -3,6 +3,7 @@
   "usingComponents": {
     "page-state": "/components/page-state/page-state",
     "score-report": "/components/score-report/score-report",
+    "t-button": "tdesign-miniprogram/button/button",
     "t-icon": "tdesign-miniprogram/icon/icon",
     "impersonation-banner": "/components/impersonation-banner/impersonation-banner"
   }

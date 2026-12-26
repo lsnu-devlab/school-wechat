@@ -1,16 +1,13 @@
 import type { AdminBooking, AdminSession } from './models'
 import { invalidateResource } from '../utils/resource'
 import { getErrorMessage } from '../services/service-error'
-import { statusText } from './labels'
-import { isSigned } from './attendance'
-export { statusText, stateText } from './labels'
+import { bookingStatusText } from './labels'
+export { stateText } from './labels'
 export function bookingView(booking: AdminBooking, sessions: AdminSession[]) {
   const session = sessions.find((item) => item.id === booking.sessionId)
   return {
     ...booking,
-    statusText: isSigned(booking.status)
-      ? '已签到'
-      : statusText[booking.status],
+    statusText: bookingStatusText(booking),
     checkedInText: booking.checkedInAt
       ? new Date(booking.checkedInAt).toLocaleString('zh-CN', { hour12: false })
       : '暂无签到记录',

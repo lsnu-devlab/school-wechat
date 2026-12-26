@@ -252,8 +252,18 @@ exports.run = async () => {
     matchesAttendance,
   } = require('../miniprogram/admin/attendance.ts')
   assert.equal(new Set(attendanceOptions.map((option) => option.label)).size, 3)
-  for (const status of ['checked_in', 'entered', 'completed', 'withdrawn'])
+  for (const status of ['checked_in', 'entered', 'completed'])
     assert(matchesAttendance(status, 'signed'))
+  assert(!matchesAttendance('withdrawn', 'signed'))
+  assert(matchesAttendance('withdrawn', 'signed', '2026-12-01T09:30:00+08:00'))
+  const { bookingView } = require('../miniprogram/admin/view.ts')
+  const { bookingStatusText } = require('../miniprogram/admin/labels.ts')
+  const withdrawn = { status: 'withdrawn' }
+  for (const [checkedInAt, expected] of [[undefined, '已放弃'], ['2026-12-01T09:30:00+08:00', '已签到']]) {
+    const booking = { ...withdrawn, checkedInAt }
+    assert.equal(bookingStatusText(booking), expected)
+    assert.equal(bookingView(booking, []).statusText, expected)
+  }
   assert(!matchesAttendance('reserved', 'signed'))
   assert(matchesAttendance('reserved', 'pending'))
   assert(!matchesAttendance('cancelled', 'signed'))

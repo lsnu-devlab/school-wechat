@@ -126,3 +126,12 @@ test('补测成绩发布后：成绩覆盖记录页可按项目筛选并展示�
   await expect(batchRow.getByRole('button', { name: '撤回发布' })).toHaveCount(0)
   await expect(batchRow.getByRole('button', { name: '发布成绩' })).toHaveCount(0)
 })
+
+test('成绩导入按成绩类型显示缺测项目的填表规则', async ({ page }) => {
+  await page.goto('/#import')
+  await page.getByText('填表规范', { exact: true }).click()
+  await expect(page.getByText('不留空、不补零。缺测、免测数据请另行核实。', { exact: false })).toBeVisible()
+  await page.locator('.kind-switch .t-switch').click()
+  await expect(page.getByText('未测项目留空以保留原成绩', { exact: false })).toBeVisible()
+  await expect(page.getByText('不留空、不补零。', { exact: false })).toHaveCount(0)
+})

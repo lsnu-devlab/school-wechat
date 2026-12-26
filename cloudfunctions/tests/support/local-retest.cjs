@@ -1,5 +1,5 @@
-// 仅本地演示（SPORTS_LOCAL_DEV=1）的补考状态机：模拟 issue #52 尚未上线时后端随成绩下发的补考资格。
-// 正式云函数与回归测试不加载本文件；真实字段上线后删除 web-server 的包装即可，页面与翻译层不用改。
+// 显式设置 SPORTS_RETEST_STATE 时演示补测界面的不同状态。
+// 默认本地服务直接保留云函数返回的补测资格。
 const retestStates=['eligible','pending','ineligible','no_session','closed']
 
 function localRetest(status){
@@ -74,4 +74,11 @@ function createLocalRetestPreview({enabled=false,forcedState='eligible'}={}){
   return withLocalRetest
 }
 
-module.exports={retestStates,localRetest,createLocalRetestPreview}
+function createLocalRetestFromEnvironment(env) {
+  const forcedState = env.SPORTS_RETEST_STATE
+  const enabled = env.SPORTS_LOCAL_DEV === '1' &&
+    (retestStates.includes(forcedState) || forcedState === 'rotate')
+  return createLocalRetestPreview({enabled, forcedState})
+}
+
+module.exports={createLocalRetestFromEnvironment,retestStates,localRetest,createLocalRetestPreview}

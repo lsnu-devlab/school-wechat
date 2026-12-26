@@ -91,6 +91,7 @@ exports.run = async root => {
   // 不可点的资格说明卡片不能挂按钮语义/按压反馈；只有有跳转地址的卡片才可点。
   for (const file of ['pages/results/results.wxml', 'pages/result-detail/result-detail.wxml']) {
     const template = read(file)
+    assert(template.includes('bind:tap="openOtherRetestSessions"'))
     assert(!template.includes('bind:tap="openRetest" aria-role="button"'), file + ' 补考卡片不应固定 aria-role=button')
     assert(template.includes("aria-role=\"{{retestEntry.url ? 'button' : ''}}\""), file + ' 只有可跳转卡片才挂 button 语义')
     assert(template.includes("hover-class=\"{{retestEntry.url ? 'retest-card--pressed' : 'none'}}\""), file + ' 只有可跳转卡片有按压反馈')
@@ -139,6 +140,13 @@ exports.run = async root => {
     resultsPage.openRetest()
     assert.equal(app.globalData.retestReportId, '', '去查看已有补测预约前应清掉补测上下文')
     assert.deepEqual(events, [['navigateTo', routes.booking + '?id=bk%2F1']])
+
+    events.length = 0
+    app.globalData.bookingToChange = 'stale'
+    resultsPage.openOtherRetestSessions()
+    assert.deepEqual(events, [['switchTab', routes.sessions]])
+    assert.equal(app.globalData.retestReportId, 'r1')
+    assert.equal(app.globalData.bookingToChange, '')
 
     resultsPage.setData({ selected: report({ ...base, status: 'pending' }), retestEntry: getRetestEntry(report({ ...base, status: 'pending' })) })
     app.globalData.retestReportId = 'r1'
@@ -197,6 +205,13 @@ exports.run = async root => {
     assert.deepEqual(events, [['switchTab', routes.sessions]])
 
     detailPage.setData({ id: 'r1', retestEntry: getRetestEntry(pendingReport) })
+    events.length = 0
+    app.globalData.bookingToChange = 'stale'
+    detailPage.openOtherRetestSessions()
+    assert.deepEqual(events, [['switchTab', routes.sessions]])
+    assert.equal(app.globalData.retestReportId, 'r1')
+    assert.equal(app.globalData.bookingToChange, '')
+
     app.globalData.retestReportId = 'r1'
     events.length = 0
     detailPage.openRetest()

@@ -354,7 +354,7 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
             [item.student.name, item.student.studentNo, item.credential].some(
               (value) => value.includes(keyword),
             )) &&
-          matchesAttendance(item.status, query.attendance || 'all') &&
+          matchesAttendance(item.status, query.attendance || 'all', item.checkedInAt) &&
           (itemCode === 'all' ||
             (itemCode === wholeSessionProject
               ? !item.itemCode
