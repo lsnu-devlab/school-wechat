@@ -7,7 +7,7 @@
 1. **资格不按成绩卡**：所有人都有补考机会（不分分数、不再要求「单项<60」）。`ineligible` 只用于确实无法参加补考的情形：整份免测成绩、历史成绩未关联轮次。
 2. **补考只在专门的补测时段开放**：补测场次由电脑端场次表单的「补测场次」开关确定（`sessions.is_retest`）；其他时间段 / 普通场次不出现补考选项，也不能把补测报告带进普通场次预约。`getSlotBrowser({retestReportId})` 只返回补测场次；不传 `retestReportId` 只返回普通场次。
 3. **可报项目**：补测场次里开启的、本人性别适用的全部项目（不限于已有成绩的项目），按 #74 的 `session_items` 逐项占名额。
-4. **不限次数**：同一轮次、同一项目可多次预约不同补测场次；不返回 `attemptsUsed/attemptsLimit`（前端自动隐藏次数）。仅保留「同一时段唯一」（`bookings_active_student_session_uq`）。
+4. **不限次数**：同一轮次、同一项目可多次预约不同补测场次；不返回 `attemptsUsed/attemptsLimit`（前端自动隐藏次数）。仅保留「同一时段唯一」：同一补测场次由 `bookings_active_student_session_uq` 保证，不同补测场次但时间区间重叠也会被拒绝（与普通预约同一口径，但补测只与补测互相判重，不被普通预约挡）；补测选项目页不按普通预约已约项目置灰。
 5. **轮次归属**：补测场次挂**原成绩所在轮次**（`round_id`）；补测预约必须指向本人已发布原成绩，且该报告 `round_id` 与场次一致。
 6. **与原预约共存**：补测预约与原普通预约可共存（同轮同项目也可各有一条）；普通预约的「同轮同项目唯一 / 旧整场唯一」只统计普通预约（`retest_report_id IS NULL`），不被补测预约挡住。补测预约占补测场次的项目名额，可取消（释放名额）；**补测预约不支持改约**（取消后重约），普通预约也不能改到补测场次。
 7. **成绩覆盖**：补测成绩沿用成绩导入（`previewImport` / `confirmImport` 的 `kind:'retest'`）录入；**发布时**逐项覆盖同一学生同轮次最近一份已发布原成绩，按评分标准重新计总分/等级；发布后原成绩即新值，统计、学院报表、学生成绩列表/详情都读同一份权威报告。补测批次本身不生成独立成绩（发布后删除临时报告），不进入成绩列表/统计。补测导入仅填写实测项目，未填写项目保留原值和人工核分。
@@ -42,10 +42,10 @@
 - 下发点：`fitness/getReport`、`fitness/getReports`、`fitness/getReportPage`（列表摘要也带 `retest`，前端选中后 `getReport` 详情同样带）。
 - 不返回次数；未传/旧数据无 `retest` 时前端按隐藏处理。
 
-### 3.2 小程序预约链路（`miniprogram/pages/booking-confirm/booking-confirm.ts`）
+### 3.2 小程序预约链路（`miniprogram/pages/booking-projects/booking-projects.ts` → `booking-confirm.ts`）
 
-- 仍由成绩页补考入口写 `globalData.retestReportId` → 场次页透传 `retestReportId` → 选场带 `&retest=1&reportId=…` → 确认页提示「当前为补测预约」。
-- 「查看其他补测场次」沿用当前成绩进入选场页。已有有效预约的场次显示「查看预约」，其他场次继续按开放时间和项目名额展示。
+- 仍由成绩页补考入口写 `globalData.retestReportId` → 场次页透传 `retestReportId` → 点补测场次进二级选项目页（URL 带 `&retest=1&reportId=…`）→ 选项目后去确认页；确认页提示「当前为补测预约」。
+- 「查看其他补测场次」沿用当前成绩进入场次页。已有有效预约的场次显示「查看预约」，其他补测场次可进入二级选项目页；补测不按普通预约已约项目置灰，但补测预约之间仍按同一时段（含时间重叠）唯一。
 - 确认页 `submit()`：仅当**补测语境且非改约**（`!bookingId && retest && retestReportId`）时在 `createBooking` 入参带 `retestReportId`；普通预约与改约不带。成功后清 `globalData.retestReportId`；取消/重新预约/改约等上下文清理沿用前置提交。
 - 补测预约详情（预约详情页 `booking.retest===true`）显示「补测预约」说明卡片；`actions.reschedule=false`（不提供改约按钮）。
 - 补测预约与原预约一样占用项目名额、可签到；`booking.retest` 由 `booking()` 映射（`retest_report_id IS NOT NULL`）。

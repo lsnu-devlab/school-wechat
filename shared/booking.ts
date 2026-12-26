@@ -4,6 +4,9 @@ export const emergencyCancellationSessionLimit = 1000
 export const checkInGraceMs = 15 * 60 * 1000
 export const checkInDeadline = (startAt: number, endAt: number, backfillAt = startAt) =>
   Math.min(endAt, Math.max(startAt, backfillAt) + checkInGraceMs)
+/** 两个预约时段是否重叠：同一时段只允许一条有效预约（不同场次时间重叠同样拒绝）。 */
+export const timeRangesOverlap = (aStart: number, aEnd: number, bStart: number, bEnd: number) =>
+  aStart < bEnd && bStart < aEnd
 export interface SessionRecord {
   id: string
   roundId: string

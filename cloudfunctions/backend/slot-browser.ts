@@ -1,5 +1,5 @@
 import {BusinessError} from '../core/errors'
-import {read,dbNow,type SqlPool} from './sql'
+import {read,dbNow,millis,type SqlPool} from './sql'
 import {object,integer,date,uuid,bad,shanghaiDay} from './validation'
 import {booking,bookingSelect,activeBookingFilter,slot,sessionSelect,itemUsage} from './models'
 import {sessionEligibility} from './colleges'
@@ -58,13 +58,34 @@ export function createSlotBrowser(pool:SqlPool,decrypt:(value:string)=>string){r
   const filter=" WHERE s.start_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND s.start_at<($2::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND ($3::uuid IS NULL OR s.round_id=$3) AND "+sessionEligibility('$4')+scope+(period==='all'?'':" AND extract(hour FROM s.start_at AT TIME ZONE 'Asia/Shanghai')"+(period==='am'?'<12':'>=12'))
   const args=[selected,tomorrow.toISOString().slice(0,10),round,person],total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+filter,args)).rows[0].n)
   const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at,s.id LIMIT $5 OFFSET $6',[...args,pageSize,(page-1)*pageSize])).rows
-  const rounds=[...new Set(rows.map(r=>r.round_id))],active=rounds.length?(await c.query('SELECT b.id,b.round_id,b.session_id,s.is_retest FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id WHERE b.student_id=$1 AND b.round_id=ANY($2::uuid[]) AND '+activeBookingFilter+' AND s.end_at>statement_timestamp()',[person,rounds])).rows:[]
+  const rounds=[...new Set(rows.map(r=>r.round_id))]
+  // 本人本轮有效预约摘要：用于场次列表提示、二级选项目页禁用「本轮已预约」项目，以及时间重叠提示。
+  // 带上当前页面可能涉及的其他轮次（改约原预约 / 补测原成绩轮次），避免跨轮次时摘要缺失。
+  const activeRounds=[...new Set([...rounds,...(original?.round_id?[String(original.round_id)]:[]),...(round?[String(round)]:[])])]
+  const active=activeRounds.length?(await c.query(`SELECT b.id,b.round_id,b.session_id,s.is_retest,s.start_at,s.end_at,
+      (s.start_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date,
+      to_char(s.start_at AT TIME ZONE 'Asia/Shanghai','HH24:MI')||'—'||to_char(s.end_at AT TIME ZONE 'Asia/Shanghai','HH24:MI') AS time
+    FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id
+    WHERE b.student_id=$1 AND b.round_id=ANY($2::uuid[]) AND `+activeBookingFilter+` AND s.end_at>statement_timestamp()
+    ORDER BY s.start_at,s.id`,[person,activeRounds])).rows:[]
+  const activeIds=active.map(b=>String(b.id))
+  const activeItemRows=activeIds.length?(await c.query(`SELECT bi.booking_id,bp.code,bp.name FROM fitness.booking_items bi
+      JOIN fitness.booking_projects bp ON bp.code=bi.item_code
+      WHERE bi.booking_id=ANY($1::uuid[]) ORDER BY bp.sort_order,bp.code`,[activeIds])).rows:[]
+  const activeItems=new Map<string,{code:string;name:string}[]>()
+  for(const row of activeItemRows){
+    const id=String(row.booking_id),list=activeItems.get(id)||[]
+    list.push({code:String(row.code),name:String(row.name)});activeItems.set(id,list)
+  }
+  const activeBookings=active.map(b=>({id:String(b.id),slotId:String(b.session_id),roundId:String(b.round_id),
+    date:String(b.date),time:String(b.time),startAt:new Date(millis(b.start_at)).toISOString(),endAt:new Date(millis(b.end_at)).toISOString(),
+    retest:!!b.is_retest,items:activeItems.get(String(b.id))||[]}))
   return {items:rows.map(r=>{
     // 项目场次：本人已在此时段有有效预约才提示「查看预约」；其他时段可继续预约尚未预约的项目。
     // 旧整场场次沿用旧规则：本轮只要已有有效预约，其他场次都回到原预约。
     const projectMode=itemUsage(r).length>0
     const activeBookingId=projectMode?(String(active.find(b=>b.session_id===r.id)?.id||'')):(String(active.find(b=>b.round_id===r.round_id&&!b.is_retest)?.id||''))
     return {...slot(r,now,sex),activeBookingId}
-  }),calendar:summaries.map(r=>({date:String(r.date),remaining:r.available?1:0,status:r.available?'open':r.full?'full':r.paused?'paused':'closed'})),months:{first:String(bounds.first||from).slice(0,7),last:String(bounds.last||from).slice(0,7)},date:selected,page,pageSize,total,booking:current,bookingId:changing?requested:''}
+  }),calendar:summaries.map(r=>({date:String(r.date),remaining:r.available?1:0,status:r.available?'open':r.full?'full':r.paused?'paused':'closed'})),months:{first:String(bounds.first||from).slice(0,7),last:String(bounds.last||from).slice(0,7)},date:selected,page,pageSize,total,booking:current,bookingId:changing?requested:'',activeBookings}
  })
 }}

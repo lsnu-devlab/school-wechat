@@ -1,0 +1,69 @@
+<impersonation-banner id="impersonation-banner" />
+<view class="projects-page">
+  <page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh">
+    <block wx:if="{{slot && view}}">
+      <view wx:if="{{refreshError}}" class="refresh-error">更新失败，当前保留上次信息，请下拉或返回重试</view>
+      <view class="slot-hero">
+        <view class="hero-top">
+          <view class="hero-date">{{slot.date}}</view>
+          <view class="hero-status {{slot.status === 'open' ? 'hero-status--open' : 'hero-status--closed'}}">{{slot.statusText}}</view>
+        </view>
+        <view class="hero-time">{{slot.time}}</view>
+        <view class="hero-location"><t-icon name="location" size="26rpx" /> {{slot.location}}</view>
+        <view class="hero-meta">
+          <text wx:if="{{slot.campus}}">{{slot.campus}}</text>
+          <text wx:if="{{slot.backfill}}">截止后补位名额</text>
+        </view>
+      </view>
+
+      <view wx:if="{{retest && !bookingId}}" class="context-tip context-tip--retest">{{retestNotice}}</view>
+      <view wx:if="{{bookingId}}" class="context-tip context-tip--change">
+        <view class="context-copy"><text class="context-title">改约 · 原预约项目保持不变</text><text class="context-line">{{changeSummary}}</text></view>
+        <t-button size="small" variant="text" theme="primary" bind:tap="backToSessions">退出改约</t-button>
+      </view>
+      <view wx:if="{{existingBookingId}}" class="context-tip context-tip--booked">
+        <view class="context-copy"><text class="context-title">你已在本场次预约</text><text class="context-line">无需重复选择项目，可直接查看预约详情。</text></view>
+      </view>
+      <view wx:if="{{view.blockedReason}}" class="blocked-banner"><t-icon name="info-circle" size="28rpx" /><text class="blocked-text">{{view.blockedReason}}</text></view>
+
+      <view wx:if="{{!existingBookingId}}" class="picker-card">
+        <view class="picker-heading">
+          <view class="picker-heading-copy"><view class="picker-title">选择项目</view><view class="picker-sub">{{bookingId ? '改约项目固定，不能增减；目标场次须开放全部原项目且有余量' : '可勾选多项一次提交；已约满或本轮已预约的项目不可选'}}</view></view>
+          <view class="picker-count">{{bookingId ? '共 ' + view.selectedCount + ' 项' : '已选 ' + view.selectedCount + ' 项'}}</view>
+        </view>
+        <view class="project-group" wx:for="{{view.groups}}" wx:for-item="group" wx:key="key">
+          <view class="group-head">
+            <view class="group-copy"><text class="group-title">{{group.title}}</text><text class="group-venue">{{group.venue}}</text></view>
+            <view wx:if="{{!bookingId && group.selectableCount > 0}}" class="group-all" data-group="{{group.key}}" bind:tap="onGroupSelect" aria-role="button">{{group.allSelected ? '取消全选' : group.selectLabel}}</view>
+            <text wx:elif="{{group.selectableCount === 0}}" class="group-none">暂无可选</text>
+          </view>
+          <view class="project-items">
+            <view class="project-chip {{chip.selected ? 'project-chip--selected' : ''}} {{chip.disabled ? 'project-chip--disabled' : ''}}" wx:for="{{group.items}}" wx:for-item="chip" wx:key="code" data-code="{{chip.code}}" bind:tap="onItemTap" aria-role="button" aria-disabled="{{chip.disabled}}">
+              <text class="chip-name">{{chip.name}}</text>
+              <text class="chip-remaining">{{chip.alreadyBooked ? '本轮已预约' : chip.full ? '已约满' : '余 ' + chip.remaining}}</text>
+              <t-icon wx:if="{{chip.selected && !chip.disabled}}" name="check" size="24rpx" />
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{!bookingId && !existingBookingId && view.availableCount === 0}}" class="no-available">本轮可约项目已全部预约或已约满，可前往「我的预约」查看，或取消后重约。</view>
+        <view wx:if="{{!bookingId && view.alreadyBookedCodes.length}}" class="legend"><text class="legend-dot">已预约</text> 表示本轮在同一项目上已有有效预约；如需调整可去「我的预约」改约或取消。</view>
+      </view>
+
+      <view class="project-tips">
+        <view class="tips-title"><t-icon name="info-circle" size="28rpx" /> 预约提示</view>
+        <view>每个项目名额独立；一次提交的所选项目须都有名额，任一项目满额则整单不成功。</view>
+        <view>同一时段只能有一条有效预约（时间重叠的其他场次也不可约）；同一轮次同一项目只能有一条有效预约，取消后可再约。</view>
+        <view wx:if="{{bookingId}}">改约成功后原场次才会释放；原预约项目保持不变。</view>
+      </view>
+    </block>
+  </page-state>
+
+  <view class="bottom-bar" wx:if="{{slot && view && !loading && !error}}">
+    <view class="bottom-copy">
+      <text class="bottom-count">{{view.existingBookingId ? '已在本场次预约' : (bookingId ? (view.blockedReason ? '当前不可改约' : '原项目保持不变') : '已选 ' + view.selectedCount + ' 项')}}</text>
+      <text class="bottom-hint" wx:if="{{!view.existingBookingId && !bookingId}}">任一项目满额则整单不成功</text>
+    </view>
+    <t-button size="large" theme="primary" shape="round" custom-style="margin:0;min-width:240rpx;" bind:tap="goConfirm" disabled="{{!view.existingBookingId && (view.selectedCount === 0 || !view.selectable)}}">{{view.existingBookingId ? '查看预约' : view.confirmText}}</t-button>
+  </view>
+  <view class="back-row"><text class="back-link" bind:tap="backToSessions">‹ 返回场次列表</text></view>
+</view>
