@@ -82,7 +82,7 @@ const visiblePages=computed(()=>pages.filter(item=>canOpenPage(item.id,access.va
 const menuGroups = [
   {id:'system',title:'系统管理',ids:['accounts','ai-settings','automation','access-logs']},
   {id:'testing',title:'体测业务',ids:['sessions','bookings','exemptions']},
-  {id:'results',title:'成绩与统计',ids:['results','import','statistics','college-reports','college-statistics','health-archives']},
+  {id:'results',title:'成绩与统计',ids:['results','import','statistics','college-reports','college-statistics','retest-coverage','health-archives']},
   {id:'messages',title:'通知与反馈',ids:['notifications','health-alerts','feedback']},
   {id:'organization',title:'组织管理',ids:['students','colleges']},
 ]

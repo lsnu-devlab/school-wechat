@@ -2,6 +2,7 @@ import {read,dbNow,type SqlPool} from './sql'
 import {integer,object} from './validation'
 import {booking,bookingSelect,activeBookingFilter,reportSelect,adminSession,sessionSelect} from './models'
 import {projectUsage as projectUsageStats} from './statistics'
+import {attachRetest} from './retest'
 export function createQueryPages(pool:SqlPool,decrypt:(value:string)=>string){
  const query=(value:unknown)=>{const q=object(value);return {page:integer(q.page,1,100000),pageSize:integer(q.pageSize,1,100),status:q.status}}
  return {
@@ -15,7 +16,9 @@ export function createQueryPages(pool:SqlPool,decrypt:(value:string)=>string){
   const filter=' WHERE f.student_id=$1 AND b.published',total=Number((await c.query('SELECT count(*) AS n FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id'+filter,[person])).rows[0].n)
   // 列表仅加载摘要，不查询 report_items；选中记录后才请求 getReport。
   const rows=(await c.query(reportSelect+filter+' ORDER BY b.test_date DESC,f.updated_at DESC,f.id DESC LIMIT $2 OFFSET $3',[person,q.pageSize,(q.page-1)*q.pageSize])).rows
-  return {...q,total,items:rows.map(r=>({id:String(r.id),academicYear:r.academic_year_start+'—'+(Number(r.academic_year_start)+1),batch:String(r.batch_name),date:String(r.test_date).slice(0,10),updatedAt:new Date(String(r.updated_at)).toISOString(),totalScore:r.total_score===null?null:Number(r.total_score),grade:String(r.grade||'待评定'),items:[]}))}
+  const summaries=rows.map(r=>({id:String(r.id),academicYear:r.academic_year_start+'—'+(Number(r.academic_year_start)+1),batch:String(r.batch_name),date:String(r.test_date).slice(0,10),updatedAt:new Date(String(r.updated_at)).toISOString(),totalScore:r.total_score===null?null:Number(r.total_score),grade:String(r.grade||'待评定'),items:[]}))
+  // 列表摘要同样带后端补考资格五态（#76），前端据此显示/隐藏补考入口。
+  return {...q,total,items:await attachRetest(c,person,rows,summaries)}
  })},
  sessionOptions(value:unknown,campus?:string|null){const q=query(value);return read(pool,async c=>{
   const where=campus?" WHERE (s.campus=$1 OR s.campus='')":'',base=campus?[campus]:[],n=base.length

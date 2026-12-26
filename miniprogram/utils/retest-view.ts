@@ -41,6 +41,8 @@ function hidden(): RetestEntry {
 export function getRetestEntry(report: FitnessReport | null | undefined): RetestEntry {
   const retest: RetestEligibility | undefined = report?.retest
   if (!retest || retest.status === 'closed') return hidden()
+  // 未知状态兜底：后端未来新增、当前版本还不认识的状态按隐藏处理，不显示空白卡片也不可点击。
+  if (!Object.prototype.hasOwnProperty.call(labels, retest.status)) return hidden()
 
   const status = retest.status
   let url = ''

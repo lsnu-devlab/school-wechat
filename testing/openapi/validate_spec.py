@@ -37,7 +37,7 @@ CODE_ACTIONS = {
         "getBookings", "getCheckinExceptionPage", "getExemptionDetail",
         "getExemptionPage", "getOverview", "getProjectUsage",
         "getReportRevisions", "getResultBatch", "getResultBatchPage",
-        "getResultBatches", "getRounds", "getSession", "getSessionOptionPage",
+        "getResultBatches", "getRetestCoveragePage", "getRounds", "getSession", "getSessionOptionPage",
         "getSessionPage", "getSessions", "getStudentPage", "getStudents",
         "getWorkbenchPage", "importStudents", "previewImport",
         "reviewExemption", "reviseReport", "saveSession", "setAdminContact",

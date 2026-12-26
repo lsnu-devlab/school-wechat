@@ -39,6 +39,13 @@ exports.run = async root => {
   assert.equal(getRetestEntry(undefined).visible, false)
   assert.equal(getRetestEntry(report(undefined)).visible, false)
   assert.equal(getRetestEntry(report({ ...base, status: 'closed' })).visible, false)
+  // 未知状态兜底：后端以后新增、本版本不认识的状态按隐藏处理，不显示空白卡片也不可点击。
+  for (const status of ['waiting', 'unknown', '']) {
+    const unknown = getRetestEntry(report({ ...base, status }))
+    assert.equal(unknown.visible, false, `未知状态 ${JSON.stringify(status)} 应隐藏`)
+    assert.equal(unknown.url, '')
+    assert.equal(unknown.retest, false)
+  }
 
   // eligible：高亮入口，跳场次页，并标记需要写跨页上下文。
   const eligibleEntry = getRetestEntry(report(base))
@@ -81,6 +88,13 @@ exports.run = async root => {
   assert(/getRetestEntry\s*\(\s*report\s*\)/.test(detailSource), '详情页未接入补考入口')
   assert(read('pages/results/results.wxml').includes('bind:tap="openRetest"'))
   assert(read('pages/result-detail/result-detail.wxml').includes('bind:tap="openRetest"'))
+  // 不可点的资格说明卡片不能挂按钮语义/按压反馈；只有有跳转地址的卡片才可点。
+  for (const file of ['pages/results/results.wxml', 'pages/result-detail/result-detail.wxml']) {
+    const template = read(file)
+    assert(!template.includes('bind:tap="openRetest" aria-role="button"'), file + ' 补考卡片不应固定 aria-role=button')
+    assert(template.includes("aria-role=\"{{retestEntry.url ? 'button' : ''}}\""), file + ' 只有可跳转卡片才挂 button 语义')
+    assert(template.includes("hover-class=\"{{retestEntry.url ? 'retest-card--pressed' : 'none'}}\""), file + ' 只有可跳转卡片有按压反馈')
+  }
   assert(read('pages/sessions/sessions.wxml').includes('bind:tap="stopRetest"'))
   assert(read('pages/booking-confirm/booking-confirm.wxml').includes('wx:if="{{retest}}"'))
   const view = read('utils/retest-view.ts')
@@ -257,8 +271,42 @@ exports.run = async root => {
     assert.equal(normalConfirm.data.retest, false)
     assert.equal(normalConfirm.data.retestReportId, '')
 
-    // 反向互斥：从预约详情点改约时，必须清掉补测残留，避免场次页误入补测模式。
+    // 消息里的普通「重新预约」必须同时清掉改约与补测上下文，不能误入补测/改约流程。
     const detailBookingPage = loadComponent('../miniprogram/pages/booking-detail/booking-detail.ts')
+    const messagesPage = loadComponent('../miniprogram/pages/messages/messages.ts')
+    messagesPage.setData({ detail: { destination: { page: 'sessions', action: 'rebook', studentId: 'stu-1' } } })
+    app.globalData.retestReportId = 'report/1'
+    app.globalData.bookingToChange = 'bk/old'
+    events.length = 0
+    messagesPage.openContext()
+    assert.equal(app.globalData.retestReportId, '', '消息重新预约应清掉旧补测上下文')
+    assert.equal(app.globalData.bookingToChange, '', '消息重新预约应清掉旧改约上下文')
+    assert.deepEqual(events, [['switchTab', routes.sessions]])
+    // 非重新预约的消息跳转（如查看成绩）不强行改上下文。
+    messagesPage.setData({ detail: { destination: { page: 'results', action: 'view' } } })
+    app.globalData.retestReportId = 'report/1'
+    events.length = 0
+    messagesPage.openContext()
+    assert.equal(app.globalData.retestReportId, 'report/1')
+    assert.deepEqual(events, [['switchTab', routes.results]])
+
+    // 预约详情底部普通「重新预约」（取消后）/「查看体测成绩」不继承补测上下文。
+    detailBookingPage.setData({ nextAction: 'book' })
+    app.globalData.retestReportId = 'report/1'
+    app.globalData.bookingToChange = 'bk/old'
+    events.length = 0
+    detailBookingPage.nextStep()
+    assert.equal(app.globalData.retestReportId, '', '取消后重新预约应清掉旧补测上下文')
+    assert.equal(app.globalData.bookingToChange, '', '取消后重新预约应清掉旧改约上下文')
+    assert.deepEqual(events, [['switchTab', routes.sessions]])
+    detailBookingPage.setData({ nextAction: 'results' })
+    app.globalData.retestReportId = 'report/1'
+    events.length = 0
+    detailBookingPage.nextStep()
+    assert.equal(app.globalData.retestReportId, '', '去查看成绩同样不保留补测上下文')
+    assert.deepEqual(events, [['switchTab', routes.results]])
+
+    // 反向互斥：从预约详情点改约时，必须清掉补测残留，避免场次页误入补测模式。
     detailBookingPage.setData({ id: 'bk/old', booking: { actions: { reschedule: true } } })
     app.globalData.retestReportId = 'report/1'
     app.globalData.bookingToChange = ''
@@ -267,6 +315,53 @@ exports.run = async root => {
     assert.equal(app.globalData.retestReportId, '', '改约入口应清掉补测残留')
     assert.equal(app.globalData.bookingToChange, 'bk/old')
     assert.deepEqual(events, [['switchTab', routes.sessions]])
+
+    // #76 真接口：补测确认页提交 createBooking 时携带 retestReportId（普通预约/改约不带）；详情页展示补测标识。
+    assert(read('pages/booking-detail/booking-detail.wxml').includes('booking.retest'), '预约详情页展示补测预约标识')
+    const { appointmentService } = require('../miniprogram/services/appointment.service.ts')
+    const { identityService } = require('../miniprogram/services/identity.service.ts')
+    const savedAppointment = { create: appointmentService.createBooking, getSlot: appointmentService.getSlot, student: identityService.getStudent, booking: appointmentService.getBooking, reschedule: appointmentService.rescheduleBooking }
+    const retestSlot = { id: 'slot/retest', roundId: 'round/1', date: '2026-12-27', time: '09:00—10:00', location: '文体中心一楼 / 田径场', campus: '苏稽校区', status: 'open', statusText: '可预约', remaining: 4, capacity: 4, startAt: new Date().toISOString(), endAt: new Date(Date.now() + 3600000).toISOString(), cancelUntil: new Date(Date.now() + 1800000).toISOString(), bookingDeadline: new Date(Date.now() + 1800000).toISOString(), checkInDeadline: new Date(Date.now() + 1800000).toISOString(), isRetest: true, items: [{ code: 'vital', name: '肺活量', category: 'indoor', venue: '文体中心一楼', capacity: 2, remaining: 2 }, { code: 'sprint', name: '50米跑', category: 'outdoor', venue: '田径场', capacity: 2, remaining: 2 }] }
+    try {
+      let submitted = null
+      appointmentService.getSlot = async () => retestSlot
+      identityService.getStudent = async () => ({ id: 'stu-1', name: '测试学生', studentNo: '20260001', college: '体育学院', className: '体育 2601 班' })
+      appointmentService.createBooking = async input => { submitted = input; return { id: 'bk/retest', slotId: input.slotId, roundName: '', date: '', time: '', location: '', status: 'reserved', statusText: '待签到', credential: '', notice: '', actions: { cancel: true, reschedule: false, abandon: false }, items: [], retest: true } }
+      events.length = 0
+      const retestConfirm = loadComponent('../miniprogram/pages/booking-confirm/booking-confirm.ts')
+      retestConfirm.onLoad({ id: 'slot/retest', items: 'vital,sprint', retest: '1', reportId: 'report/1' })
+      await retestConfirm.refresh()
+      await retestConfirm.submit()
+      assert.deepEqual(submitted.itemCodes, ['vital', 'sprint'])
+      assert.equal(submitted.retestReportId, 'report/1', '补测预约提交须携带原成绩 id 供服务端校验')
+      assert.equal('bookingId' in submitted, false)
+      assert.equal(app.globalData.retestReportId, '', '预约成功后清掉补测上下文')
+      assert.equal(events[0][0], 'redirectTo')
+      // 普通预约不带 retestReportId。
+      submitted = null
+      const plainConfirm = loadComponent('../miniprogram/pages/booking-confirm/booking-confirm.ts')
+      plainConfirm.onLoad({ id: 'slot/retest', items: 'vital' })
+      await plainConfirm.refresh()
+      await plainConfirm.submit()
+      assert.equal('retestReportId' in submitted, false)
+      assert.deepEqual(submitted.itemCodes, ['vital'])
+      // 改约沿用原预约项目，不带 retestReportId。
+      submitted = null
+      appointmentService.getBooking = async () => ({ id: 'bk/old', slotId: 'slot/old', roundName: '', date: '', time: '', location: '', status: 'reserved', statusText: '待签到', credential: '', notice: '', actions: { cancel: true, reschedule: true, abandon: false }, items: [{ code: 'vital', name: '肺活量', venue: '文体中心一楼' }] })
+      appointmentService.rescheduleBooking = async input => { submitted = input; return { id: input.bookingId, slotId: input.slotId, roundName: '', date: '', time: '', location: '', status: 'reserved', statusText: '待签到', credential: '', notice: '', actions: { cancel: true, reschedule: true, abandon: false }, items: [] } }
+      const changeConfirm = loadComponent('../miniprogram/pages/booking-confirm/booking-confirm.ts')
+      changeConfirm.onLoad({ id: 'slot/retest', bookingId: 'bk/old' })
+      await changeConfirm.refresh()
+      await changeConfirm.submit()
+      assert.equal('retestReportId' in submitted, false, '改约不是补测预约')
+      assert.equal(submitted.bookingId, 'bk/old')
+    } finally {
+      appointmentService.createBooking = savedAppointment.create
+      appointmentService.getSlot = savedAppointment.getSlot
+      identityService.getStudent = savedAppointment.student
+      appointmentService.getBooking = savedAppointment.booking
+      appointmentService.rescheduleBooking = savedAppointment.reschedule
+    }
   } finally {
     restoreGlobal('getApp', oldGetApp)
     restoreGlobal('getCurrentPages', oldGetPages)

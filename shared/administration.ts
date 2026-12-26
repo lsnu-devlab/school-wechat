@@ -36,6 +36,28 @@ export interface ReportRevision {
   occurredAt: string
   before: FitnessReport
   after: FitnessReport
+  /** 修订来源：revise 人工修订；retest 补测成绩发布自动覆盖（#76）。 */
+  source?: 'revise' | 'retest'
+}
+/** 成绩覆盖记录（#76）：补测成绩发布时自动写入的修订（report_revisions.source='retest'）。 */
+export interface RetestCoverageQuery { page: number; pageSize: number; date?: string; project?: string; search?: string; college?: string }
+export interface RetestCoverageChange {
+  code: string; name: string
+  beforeValue: number | null; afterValue: number | null
+  beforeScore: number | null; afterScore: number | null
+  beforeStatus: string; afterStatus: string
+}
+export interface RetestCoverageRow {
+  id: string; reportId: string; occurredAt: string; actor: string; reason: string; batchName: string
+  student: { id: string; name: string; studentNo: string; college: string; className: string }
+  /** 覆盖日期（上海时区）与原成绩测试日期。 */
+  date: string; testDate: string
+  totalBefore: number | null; totalAfter: number | null; gradeBefore: string; gradeAfter: string
+  changed: RetestCoverageChange[]
+}
+export interface RetestCoveragePage {
+  items: RetestCoverageRow[]; total: number; page: number; pageSize: number
+  filters: { dates: string[]; projects: { code: string; name: string }[] }
 }
 export interface CleanupCounts { importJobs: number; importRows: number; idempotencyRequests: number }
 export interface PageQuery { page:number; pageSize:number; search?:string }

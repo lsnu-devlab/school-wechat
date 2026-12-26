@@ -33,6 +33,8 @@ export interface SessionInput {
   checkInDeadline: string
   /** 配置后的场次按项目独立名额预约；不传或为空表示旧整场场次。 */
   items?: SessionItemInput[]
+  /** 补测场次（#76）：只在专门补测时段开放，须按项目设置名额；其他场次不开放补考选项。 */
+  isRetest?: boolean
 }
 export interface AdminSession extends Omit<SessionInput, 'items'> {
   id: string
@@ -116,12 +118,16 @@ export interface ResultBatch {
   published: boolean
   version: number
   records: ResultRecord[]
+  /** 批次类型：import 普通成绩；exempt 免测认定；retest 补测成绩（发布后覆盖原成绩并写覆盖记录，不单独出现在学生成绩列表）。 */
+  kind?: 'import' | 'exempt' | 'retest'
 }
 export interface ImportMeta {
   roundId: string
   name: string
   academicYear: string
   date: string
+  /** 导入补测成绩（#76）：发布时覆盖同一学生原成绩并写修订历史；默认普通成绩。 */
+  kind?: 'import' | 'retest'
 }
 export interface ImportRow {
   line: number

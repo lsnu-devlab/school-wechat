@@ -12,6 +12,13 @@ export interface SessionItemUsage {
   remaining: number
   backfillRemaining: number
 }
+/** 补测预约要覆盖的原成绩：必须属于该学生且所在批次已发布。 */
+export interface RetestReport {
+  id: string
+  /** 原成绩所在轮次（补测场次须同轮次）；历史批次可能为空。 */
+  roundId: string | null
+  source: 'import' | 'exempt'
+}
 export interface BookingTransaction {
   // 此接口的所有操作必须在同一事务连接执行。锁持有到提交/回滚。
   lockRequest(accountId: string, action: string, requestId: string): Promise<void>
@@ -27,6 +34,8 @@ export interface BookingTransaction {
   findActiveBookings(studentId: string, roundId: string): Promise<BookingRecord[]>
   /** 学生档案性别；缺失时为 null，不能预约项目场次。 */
   studentSex(studentId: string): Promise<'male' | 'female' | null>
+  /** 补测报告（原成绩）；不存在、不属于该学生或未发布时为 null。 */
+  getRetestReport(studentId: string, reportId: string): Promise<RetestReport | null>
   /** 场次已配置的项目名额；空数组表示旧整场场次。 */
   getSessionItemUsage(sessionId: string): Promise<SessionItemUsage[]>
   /** 预约单包含的项目编码；旧整场预约为空数组。 */

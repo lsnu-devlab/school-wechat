@@ -20,3 +20,4 @@ page { --td-picker-bg-color: #f3f5f6; --td-picker-item-font-size: 32rpx; --td-pi
 .detail-link, .record-switch { line-height: 1.4; min-width: 0; }
 .updated-at, .retest-card-reason, .retest-card-attempts { line-height: 1.55; overflow-wrap: break-word; word-break: break-word; }
 .retest-card-main { flex: 1; }
+.retest-card--pressed { opacity: .86; }

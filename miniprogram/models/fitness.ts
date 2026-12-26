@@ -42,6 +42,8 @@ export interface TestSlot {
   bookingDeadline: string
   checkInDeadline: string
   backfill?: boolean
+  /** 补测场次（#76）：只在专门补测时段开放，普通场次没有该标记。 */
+  isRetest?: boolean
   /** 项目场次返回本人（按性别）可预约的项目；旧整场场次没有此字段。 */
   items?: SlotItem[]
 }
@@ -64,6 +66,8 @@ export interface Booking {
   actions: { cancel: boolean; reschedule: boolean; abandon: boolean }
   /** 本次预约选中的项目及各自场地；旧整场预约没有此字段。 */
   items?: BookingItem[]
+  /** 补测预约（#76）：由成绩页补考入口提交，关联原成绩。 */
+  retest?: boolean
 }
 export interface TestItem {
   scoreSource?: 'school_review'
@@ -142,7 +146,7 @@ export interface FitnessReport {
 }
 export interface ResultQuery { academicYear?: string }
 export interface MutationContext { requestId: string }
-export interface BookingInput extends MutationContext { slotId: string; itemCodes?: string[] }
+export interface BookingInput extends MutationContext { slotId: string; itemCodes?: string[]; retestReportId?: string }
 export interface BookingChange extends BookingInput { bookingId: string }
 export interface BindingInput { studentNo: string; name: string }
 export interface IdentityService {

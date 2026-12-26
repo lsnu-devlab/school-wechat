@@ -59,10 +59,53 @@ export async function reviseReport(c:SqlClient,actorId:string,input:unknown){
   return getBatch(c,String(initial.batch_id),q.responseScope==='report'?id:undefined)
 }
 
+/**
+ * 补测成绩覆盖（#76）：补测批次发布时，把补测成绩逐项覆盖到「同一学生、同一轮次最近一份已发布原成绩」，
+ * 重新按评分标准计总分/等级，并自动写修订历史（before/after 全量快照、操作人=发布人、时间、原因「补测覆盖」、source='retest'）。
+ * 覆盖完成后删除补测批次的临时报告，避免同一学生同一轮出现重复成绩；原始补测数据保留在修订历史的 after_report 中。
+ */
+export async function coverWithRetest(c:SqlClient,actorId:string,batchId:string){
+  const batch=(await c.query('SELECT * FROM fitness.result_batches WHERE id=$1',[batchId])).rows[0]
+  if(!batch||batch.kind!=='retest')return
+  if(!batch.round_id)throw new BusinessError('CONFLICT','补测批次未关联体测轮次，不能发布')
+  const rows=(await c.query(reportSelect+' WHERE f.batch_id=$1 ORDER BY f.student_no_snapshot,f.id',[batchId])).rows
+  if(!rows.length)throw new BusinessError('CONFLICT','补测批次没有成绩记录，不能发布')
+  const batchName=String(batch.name||'补测成绩')
+  const loadItems=(id:string)=>c.query('SELECT * FROM fitness.report_items WHERE report_id=$1 ORDER BY item_code',[id])
+  const loadReport=async(id:string)=>(await c.query(reportSelect+' WHERE f.id=$1',[id])).rows[0]
+  for(const row of rows){
+    const original=(await c.query(reportSelect+" WHERE f.student_id=$1 AND b.round_id=$2 AND b.published AND b.kind<>'retest' AND f.id<>$3 ORDER BY b.test_date DESC,f.updated_at DESC,f.id DESC LIMIT 1",[row.student_id,batch.round_id,row.id])).rows[0]
+    if(!original)throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 在该轮次没有可覆盖的原成绩，不能发布补测批次`)
+    const reportId=String(original.id)
+    const before=await report(c,original,(await loadItems(reportId)).rows)
+    if(before.source==='exempt')throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 的原成绩为免测，不能覆盖`)
+    const retestItems=(await loadItems(String(row.id))).rows
+    if(!retestItems.length)throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 的补测成绩为空，不能发布补测批次`)
+    // 逐项覆盖测量值与状态，清空原人工核分（按补测实测值重新计分）。
+    for(const item of retestItems)
+      await c.query('UPDATE fitness.report_items SET measured_value=$3,status=$4,score=NULL,review_score=NULL,review_bonus=NULL,review_reason=NULL WHERE report_id=$1 AND item_code=$2',[reportId,item.item_code,item.measured_value,item.status])
+    const changed=await report(c,original,(await loadItems(reportId)).rows)
+    const assessment=evaluateReport(changed)
+    for(const item of changed.items){
+      const score=assessment.rows.find(r=>r.id===item.id)?.score??null
+      await c.query('UPDATE fitness.report_items SET score=$3 WHERE report_id=$1 AND item_code=$2',[reportId,item.id,score])
+    }
+    await c.query('UPDATE fitness.fitness_reports SET standard_score=$2,bonus_score=$3,total_score=$4,grade=$5,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
+      [reportId,assessment.standardScore,assessment.bonusScore,assessment.totalScore,assessment.grade])
+    const after=await report(c,await loadReport(reportId),(await loadItems(reportId)).rows)
+    await c.query('INSERT INTO fitness.report_revisions(id,report_id,actor_id,reason,before_report,after_report,source) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [randomUUID(),reportId,actorId,`补测覆盖（${batchName}）`,JSON.stringify(before),JSON.stringify(after),'retest'])
+  }
+  // 原报告已更新为新成绩：移除补测批次的临时报告（原始数据保留在覆盖记录的 after_report 中）。
+  await c.query('DELETE FROM fitness.report_items WHERE report_id=ANY($1::uuid[])',[rows.map(r=>String(r.id))])
+  await c.query('DELETE FROM fitness.fitness_reports WHERE batch_id=$1',[batchId])
+}
+
 export async function getReportRevisions(c:SqlClient,id:string):Promise<ReportRevision[]>{
   if(!(await c.query('SELECT id FROM fitness.fitness_reports WHERE id=$1',[id])).rows.length)throw new BusinessError('NOT_FOUND','成绩不存在')
   return (await c.query('SELECT * FROM fitness.report_revisions WHERE report_id=$1 ORDER BY occurred_at DESC,id DESC LIMIT 100',[id])).rows.map(r=>({
     id:String(r.id),reportId:String(r.report_id),actorId:String(r.actor_id),reason:String(r.reason),
     occurredAt:new Date(String(r.occurred_at)).toISOString(),before:r.before_report as ReportRevision['before'],after:r.after_report as ReportRevision['after'],
+    ...(r.source==='retest'?{source:'retest' as const}:{}),
   }))
 }

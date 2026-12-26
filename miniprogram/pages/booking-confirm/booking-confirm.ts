@@ -14,7 +14,7 @@ Component({
     slot: null as TestSlot | null, original: null as Booking | null, student: null as Student | null, cancelUntilText:'',checkInDeadlineText:'' },
   methods: {
     onLoad(query: Record<string, string>) {
-      // retest/reportId 仅来自页面跳转参数，用于展示补测语境；createBooking 的入参仍只有 slotId 与 requestId。
+      // retest/reportId 来自成绩页补考入口的跳转参数：用于展示补测语境，并随 createBooking 提交原成绩 id（服务端校验）。
       this.setData({ id: query.id || '', bookingId: query.bookingId || '', retest: query.retest === '1', retestReportId: query.reportId || '',
         itemCodes: query.items ? String(query.items).split(',').filter(Boolean) : [],
         operationId: pendingRequestId(['booking', query.id || '', query.bookingId || '']) })
@@ -46,7 +46,9 @@ Component({
       try {
         const codes = this.data.items.map(item => item.code)
         const input = { slotId: this.data.id, requestId: this.data.operationId,
-          ...(this.data.bookingId || !codes.length ? {} : { itemCodes: codes }) }
+          ...(this.data.bookingId || !codes.length ? {} : { itemCodes: codes }),
+          // 补测预约（#76）：带原成绩 id 供服务端校验原成绩归属/轮次；普通预约与改约不带。
+          ...(!this.data.bookingId && this.data.retest && this.data.retestReportId ? { retestReportId: this.data.retestReportId } : {}) }
         const booking = this.data.bookingId
           ? await appointmentService.rescheduleBooking({ ...input, bookingId: this.data.bookingId })
           : await appointmentService.createBooking(input)

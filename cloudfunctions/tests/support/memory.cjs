@@ -2,11 +2,13 @@
 const { structuredClone } = globalThis
 const { checkInDeadline } = require('../../dist/.build/shared/booking')
 exports.createMemoryStore = (sessions, clock) => {
-  let state = { sessions: structuredClone(sessions), bookings: [], items: [], events: [], requests: {}, students: {} }
+  let state = { sessions: structuredClone(sessions), bookings: [], items: [], events: [], requests: {}, students: {}, retestReports: [] }
   let queue = Promise.resolve()
   const store = {
     snapshot: () => structuredClone(state),
     setStudentSex(studentId, sex) { state.students[studentId] = sex },
+    /** 测试用：登记一份已发布的原成绩（补测预约需携带其 id）。 */
+    setRetestReport(studentId, report) { state.retestReports.push({ studentId, source: 'import', roundId: null, ...report }) },
     transaction(work) {
       const pending = queue.then(async () => {
         const draft = structuredClone(state)
@@ -29,6 +31,10 @@ exports.createMemoryStore = (sessions, clock) => {
               .sort((a, b) => a.createdAt - b.createdAt || String(a.id).localeCompare(String(b.id))))
           },
           async studentSex(studentId) { return draft.students[studentId] || null },
+          async getRetestReport(studentId, reportId) {
+            const row = draft.retestReports.find(r => r.studentId === studentId && r.id === reportId)
+            return row ? { id: row.id, roundId: row.roundId ?? null, source: row.source || 'import' } : null
+          },
           async getSessionItemUsage(sessionId) {
             const session = draft.sessions.find(x => x.id === sessionId)
             return (session.items || []).map(def => {
