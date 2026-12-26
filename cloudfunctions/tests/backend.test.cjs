@@ -332,7 +332,7 @@ test('预约分页在数据库限制读取量，学生信息批量装配且筛�
  assert.equal(filtered.total,1);assert.equal(filtered.items[0].student.studentNo,'900024')
  await f.db.query("UPDATE fitness.bookings SET status='withdrawn' WHERE id=$1",[filtered.items[0].id])
  const signed=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,search:'900024',attendance:'signed'}],admin.accessToken))
- assert.equal(signed.total,1,'服务端分页保留原已签到筛选对历史/结束状态的兼容口径')
+ assert.equal(signed.total,0,'未签到即放弃的预约不计入已签到名单')
 })
 test('预约分页按模拟项目字段筛选，旧整场保持可查且条件在数据库分页前生效',async t=>{
  const f=await fixture(t),admin=await login(f)

@@ -14,7 +14,8 @@ exports.createMemoryStore = (sessions, clock) => {
         const draft = structuredClone(state)
         const isExpired = (booking, session) => booking.status === 'reserved' &&
           clock() >= checkInDeadline(session.startAt, session.endAt, booking.backfillAt)
-        const isOccupied = (booking, session) => booking.status !== 'cancelled' && !isExpired(booking, session)
+        const isOccupied = (booking, session) => booking.status !== 'cancelled' &&
+          !(session.items?.length && booking.status === 'withdrawn') && !isExpired(booking, session)
         const tx = {
           async lockRequest() {},
           async lockStudent() {},
@@ -44,7 +45,7 @@ exports.createMemoryStore = (sessions, clock) => {
               const occupied = rows.filter(x => isOccupied(x.booking, session)).length
               const released = rows.filter(x => x.booking.backfillAt === undefined &&
                 (isExpired(x.booking, session) || x.booking.cancelReason === 'timeout' ||
-                  (x.booking.status === 'cancelled' && x.booking.updatedAt >= session.bookingDeadline))).length
+                  (['cancelled','withdrawn'].includes(x.booking.status) && x.booking.updatedAt >= session.bookingDeadline))).length
               const used = rows.filter(x => x.booking.backfillAt !== undefined && isOccupied(x.booking, session)).length
               return { itemCode: def.itemCode, capacity: def.capacity, occupied,
                 remaining: def.capacity - occupied,

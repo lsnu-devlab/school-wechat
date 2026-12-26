@@ -58,12 +58,12 @@ export function createSlotBrowser(pool:SqlPool,decrypt:(value:string)=>string){r
   const filter=" WHERE s.start_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND s.start_at<($2::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND ($3::uuid IS NULL OR s.round_id=$3) AND "+sessionEligibility('$4')+scope+(period==='all'?'':" AND extract(hour FROM s.start_at AT TIME ZONE 'Asia/Shanghai')"+(period==='am'?'<12':'>=12'))
   const args=[selected,tomorrow.toISOString().slice(0,10),round,person],total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+filter,args)).rows[0].n)
   const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at,s.id LIMIT $5 OFFSET $6',[...args,pageSize,(page-1)*pageSize])).rows
-  const rounds=[...new Set(rows.map(r=>r.round_id))],active=rounds.length?(await c.query('SELECT b.id,b.round_id,b.session_id FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id WHERE b.student_id=$1 AND b.round_id=ANY($2::uuid[]) AND '+activeBookingFilter+' AND s.end_at>statement_timestamp()',[person,rounds])).rows:[]
+  const rounds=[...new Set(rows.map(r=>r.round_id))],active=rounds.length?(await c.query('SELECT b.id,b.round_id,b.session_id,s.is_retest FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id WHERE b.student_id=$1 AND b.round_id=ANY($2::uuid[]) AND '+activeBookingFilter+' AND s.end_at>statement_timestamp()',[person,rounds])).rows:[]
   return {items:rows.map(r=>{
     // 项目场次：本人已在此时段有有效预约才提示「查看预约」；其他时段可继续预约尚未预约的项目。
     // 旧整场场次沿用旧规则：本轮只要已有有效预约，其他场次都回到原预约。
     const projectMode=itemUsage(r).length>0
-    const activeBookingId=projectMode?(String(active.find(b=>b.session_id===r.id)?.id||'')):(String(active.find(b=>b.round_id===r.round_id)?.id||''))
+    const activeBookingId=projectMode?(String(active.find(b=>b.session_id===r.id)?.id||'')):(String(active.find(b=>b.round_id===r.round_id&&!b.is_retest)?.id||''))
     return {...slot(r,now,sex),activeBookingId}
   }),calendar:summaries.map(r=>({date:String(r.date),remaining:r.available?1:0,status:r.available?'open':r.full?'full':r.paused?'paused':'closed'})),months:{first:String(bounds.first||from).slice(0,7),last:String(bounds.last||from).slice(0,7)},date:selected,page,pageSize,total,booking:current,bookingId:changing?requested:''}
  })

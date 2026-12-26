@@ -16,22 +16,35 @@ Component({
     exceptionError: '',
     exceptions: [] as (CheckinException & { createdText: string })[],
     exceptionTotal: 0,
+    exceptionPage: 1,
+    exceptionLoading: false,
+    exceptionListError: '',
   },
   methods: {
     onLoad(query: Record<string, string>) {
       this.setData({ sessionId: query.sessionId || '' })
       void this.loadExceptions()
     },
-    async loadExceptions() {
+    async loadExceptions(page = 1) {
+      if (this.data.exceptionLoading) return
+      this.setData({ exceptionLoading: true, exceptionListError: '' })
       try {
-        const result = await checkinExceptionService.page({ page: 1, pageSize: 20, ...(this.data.sessionId ? { sessionId: this.data.sessionId } : {}) })
+        const result = await checkinExceptionService.page({ page, pageSize: 20, ...(this.data.sessionId ? { sessionId: this.data.sessionId } : {}) })
         if (!isActive(this)) return
         this.setData({
           exceptions: result.items.map(item => ({ ...item, createdText: new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }) })),
           exceptionTotal: result.total,
+          exceptionPage: result.page,
         })
-      } catch { /* 异常列表失败不阻塞现场核验 */ }
+      } catch {
+        if (isActive(this)) this.setData({ exceptionListError: '异常记录加载失败' })
+      } finally {
+        if (isActive(this)) this.setData({ exceptionLoading: false })
+      }
     },
+    retryExceptions() { void this.loadExceptions(this.data.exceptionPage) },
+    previousExceptions() { if (this.data.exceptionPage > 1) void this.loadExceptions(this.data.exceptionPage - 1) },
+    nextExceptions() { if (this.data.exceptionPage * 20 < this.data.exceptionTotal) void this.loadExceptions(this.data.exceptionPage + 1) },
     openException() { this.setData({ exceptionOpen: true, exceptionReason: '', exceptionError: '' }) },
     cancelException() { this.setData({ exceptionOpen: false, exceptionReason: '', exceptionError: '' }) },
     inputException(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ exceptionReason: event.detail.value }) },
@@ -56,7 +69,8 @@ Component({
       retire(this)
     },
     input(event: WechatMiniprogram.CustomEvent<{ value: string }>) {
-      if (this.data.busy) return
+      if (this.data.busy || this.data.exceptionBusy) return
+      this.cancelException()
       this.setData({
         credential: event.detail.value,
         booking: null,
@@ -64,12 +78,12 @@ Component({
       })
     },
     scan() {
-      if (this.data.busy) return
+      if (this.data.busy || this.data.exceptionBusy) return
       wx.scanCode({
         onlyFromCamera: true,
         scanType: ['qrCode'],
         success: (result) => {
-          if (!isActive(this)) return
+          if (!isActive(this) || this.data.busy || this.data.exceptionBusy) return
           this.setData({ credential: result.result, booking: null })
           void this.lookup(true)
         },
@@ -82,7 +96,8 @@ Component({
       })
     },
     async lookup(autoCheckin: unknown = false) {
-      if (!this.data.credential.trim() || this.data.busy) return
+      if (!this.data.credential.trim() || this.data.busy || this.data.exceptionBusy) return
+      this.cancelException()
       this.setData({ booking: null })
       const credential = this.data.credential,
         sessionId = this.data.sessionId
@@ -148,13 +163,15 @@ Component({
       )
     },
     next() {
-      if (!this.data.busy)
+      if (!this.data.busy && !this.data.exceptionBusy) {
+        this.cancelException()
         this.setData({
           booking: null,
           credential: '',
           actionError: '',
           dialog: false,
         })
+      }
     },
   },
 })

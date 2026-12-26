@@ -21,6 +21,9 @@ async function setup(t){
   t.after(()=>db.close())
   await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE fitness_runtime;')
   for(const file of readdirSync(migrations).filter(file=>file.endsWith('.sql')).sort())await db.exec(readFileSync(join(migrations,file),'utf8'))
+  await db.exec('SET ROLE fitness_runtime')
+  await db.query('SELECT * FROM fitness.session_attendance LIMIT 1')
+  await db.exec('RESET ROLE')
   const provider=createAuthProvider()
   let queue=Promise.resolve()
   const pool={async connect(){const previous=queue;let release;queue=new Promise(resolve=>{release=resolve});await previous;return {async query(sql,args){const result=await db.query(sql,args);return {rows:result.rows,rowCount:result.affectedRows??result.rows.length}},release}}}
@@ -262,7 +265,7 @@ test('补测成绩导入→发布覆盖原成绩：总分重算、修订历史�
   // 补测成绩：甲肺活量 3800→4200、50米 6.7→6.5、立定跳远保持 230（不应算变更项）；乙肺活量 3600→3900。
   const retestRows=[
     '2026900001,甲同学,男,1,172,62,4200,6.5,14,230,12,245',
-    '2026900002,乙同学,男,1,170,60,3900,6.9,10,225,10,250',
+    '2026900002,乙同学,男,1,,,3900',
   ]
   const preview=ok(await api('admin','previewImport',[[HEADER,...retestRows].join('\n'),{roundId,name:'补测成绩',academicYear:'2026—2027',date:shanghaiDay(0),kind:'retest'}]))
   assert.equal(preview.invalid,0,JSON.stringify(preview.rows.map(row=>row.errors)))
@@ -271,7 +274,12 @@ test('补测成绩导入→发布覆盖原成绩：总分重算、修订历史�
   assert.equal(retestBatch.records.length,2)
   // 发布前：原成绩不变。
   assert.equal(ok(await as(a)('fitness','getReport',[reportA])).items.find(item=>item.id==='vital').value,3800)
-  const published=ok(await api('admin','setPublished',[retestBatch.id,true,retestBatch.version]))
+  const draftB=retestBatch.records.find(row=>row.student.id===b.studentId).report
+  const revised=ok(await api('admin','reviseReport',[{
+    reportId:draftB.id,batchVersion:retestBatch.version,reason:'补测录入核对',
+    items:[{id:'vital',status:'measured',value:3910}],
+  }]))
+  const published=ok(await api('admin','setPublished',[retestBatch.id,true,revised.version]))
   assert.equal(published.published,true)
   assert.equal(published.kind,'retest')
   assert.equal(published.records.length,0,'补测批次发布后临时报告移除，原成绩成为最新成绩')
@@ -281,6 +289,13 @@ test('补测成绩导入→发布覆盖原成绩：总分重算、修订历史�
   assert.equal(afterA.items.find(item=>item.id==='sprint').value,6.5)
   assert.equal(afterA.items.find(item=>item.id==='jump').value,230)
   assert.notEqual(afterA.totalScore,beforeTotal)
+  const archived=await db.query('SELECT total_score FROM fitness.archive_records WHERE report_id=$1 ORDER BY report_version',[reportA])
+  assert.deepEqual(archived.rows.map(row=>Number(row.total_score)),[beforeTotal,afterA.totalScore])
+  const reportB=await reportIdOf(db,b.studentNo,batch.id)
+  const afterB=ok(await as(b)('fitness','getReport',[reportB]))
+  assert.equal(afterB.items.find(item=>item.id==='vital').value,3910)
+  assert.equal(afterB.items.find(item=>item.id==='sprint').value,6.9)
+  assert.ok(ok(await api('admin','getReportRevisions',[reportB])).some(row=>row.reason.includes('补测草稿修订')))
   assert.equal(afterA.retest.status,'pending')
   // 学生成绩列表不再出现补测批次临时报告（原成绩一份，已更新）。
   const list=ok(await as(a)('fitness','getReportPage',[{page:1,pageSize:20}]))
@@ -343,6 +358,12 @@ test('补测成绩导入→发布覆盖原成绩：总分重算、修订历史�
   assert.equal(stats.summary.count,3,'统计按覆盖后的原报告计，不重复计补测批次')
   assert.equal(stats.summary.scored,3)
   assert.deepEqual(stats.years,[2026])
+  // 学院报告和筛选选项一并按学生校区收敛。
+  await db.query("UPDATE fitness.students SET campus='海棠校区' WHERE id=$1",[a.studentId])
+  const scoped=ok(await as(college)('admin','getRetestCoveragePage',[{page:1,pageSize:20}]))
+  assert.equal(scoped.total,1)
+  assert.equal(scoped.items[0].student.id,b.studentId)
+  assert.deepEqual(scoped.filters.projects.map(row=>row.code),['vital'])
   // 补测批次不可撤回。
   failure(await api('admin','setPublished',[retestBatch.id,false,published.version]),'CONFLICT')
   // 没有已发布原成绩的学生不能导入补测成绩（预览行报错）。

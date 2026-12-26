@@ -27,7 +27,7 @@ const metrics = computed(() => {
     {
       label: '今日预约人数',
       value: data.value.booked,
-      detail: '按实际占用名额统计',
+      detail: '按当天有效预约学生去重',
       icon: UserIcon,
     },
     {
