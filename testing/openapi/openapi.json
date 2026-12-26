@@ -750,6 +750,306 @@
           }
         }
       },
+      "ProjectUsageQuery": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "project": {
+            "type": "string",
+            "description": "项目编码或 all"
+          },
+          "campus": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          }
+        }
+      },
+      "ProjectUsageRow": {
+        "type": "object",
+        "required": [
+          "key",
+          "date",
+          "campus",
+          "project",
+          "projectName",
+          "quota",
+          "occupied",
+          "remaining",
+          "checkedIn",
+          "checkInRate"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "campus": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "projectName": {
+            "type": "string"
+          },
+          "quota": {
+            "type": "integer"
+          },
+          "occupied": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "checkedIn": {
+            "type": "integer"
+          },
+          "checkInRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProjectUsageSummary": {
+        "type": "object",
+        "required": [
+          "quota",
+          "occupied",
+          "remaining",
+          "checkedIn",
+          "checkInRate"
+        ],
+        "properties": {
+          "quota": {
+            "type": "integer"
+          },
+          "occupied": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "checkedIn": {
+            "type": "integer"
+          },
+          "checkInRate": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProjectUsageResult": {
+        "type": "object",
+        "required": [
+          "rows",
+          "total",
+          "page",
+          "pageSize",
+          "summary",
+          "filters"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectUsageRow"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ProjectUsageSummary"
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "dates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "projects": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "CheckinExceptionInput": {
+        "type": "object",
+        "required": [
+          "bookingId",
+          "reason"
+        ],
+        "properties": {
+          "bookingId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "异常原因，2—200 字"
+          }
+        }
+      },
+      "CheckinExceptionSaved": {
+        "type": "object",
+        "required": [
+          "id",
+          "bookingId",
+          "sessionId",
+          "reason",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bookingId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        }
+      },
+      "CheckinException": {
+        "type": "object",
+        "required": [
+          "id",
+          "bookingId",
+          "sessionId",
+          "reason",
+          "createdAt",
+          "student",
+          "handledBy",
+          "session"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bookingId": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "handledBy": {
+            "type": "string"
+          },
+          "student": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "studentNo": {
+                "type": "string"
+              },
+              "college": {
+                "type": "string"
+              },
+              "className": {
+                "type": "string"
+              }
+            }
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "CheckinExceptionPageQuery": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageQuery"
+          }
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          }
+        }
+      },
+      "CheckinExceptionPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckinException"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          }
+        }
+      },
       "MyReportPage": {
         "type": "object",
         "required": [
@@ -2455,7 +2755,7 @@
         "tags": [
           "管理端"
         ],
-        "summary": "管理端（29 个 action）",
+        "summary": "管理端（31 个 action）",
         "description": "场次、预约、学生、成绩导入发布、复核改分、免测审核、轮次\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "admin_dispatch",
         "security": [
@@ -2484,6 +2784,8 @@
                       "getSessionPage",
                       "getBookings",
                       "getBookingPage",
+                      "getProjectUsage",
+                      "getCheckinExceptionPage",
                       "getStudents",
                       "getStudentPage",
                       "updateStudents",
@@ -2700,6 +3002,44 @@
               {
                 "page": 1,
                 "pageSize": 10
+              }
+            ]
+          },
+          {
+            "action": "getProjectUsage",
+            "summary": "项目名额与签到统计（按日期×校区×项目；学校看全部，学院仅本院校区且面向本学院的场次）",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/ProjectUsageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/ProjectUsageResult"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getCheckinExceptionPage",
+            "summary": "签到异常记录分页（学校看全部，签到员只看负责校区）",
+            "role": "staff",
+            "args": [
+              {
+                "$ref": "#/components/schemas/CheckinExceptionPageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/CheckinExceptionPage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
               }
             ]
           },
@@ -3161,7 +3501,7 @@
         "tags": [
           "现场签到"
         ],
-        "summary": "现场签到（4 个 action）",
+        "summary": "现场签到（6 个 action）",
         "description": "按凭证找人、签到/取消、场次与预约查询\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "checkin_dispatch",
         "security": [
@@ -3185,7 +3525,9 @@
                       "findCredential",
                       "changeBooking",
                       "getSessions",
-                      "getBookingPage"
+                      "getBookingPage",
+                      "addCheckinException",
+                      "getCheckinExceptionPage"
                     ]
                   },
                   "args": {
@@ -3299,6 +3641,44 @@
               {
                 "page": 1,
                 "pageSize": 10
+              }
+            ]
+          },
+          {
+            "action": "addCheckinException",
+            "summary": "登记签到异常（只留记录，不改变签到状态；教师限负责校区）",
+            "role": "staff",
+            "args": [
+              {
+                "$ref": "#/components/schemas/CheckinExceptionInput"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/CheckinExceptionSaved"
+            },
+            "sample": [
+              {
+                "bookingId": "<bookingId>",
+                "reason": "学生迟到 10 分钟"
+              }
+            ]
+          },
+          {
+            "action": "getCheckinExceptionPage",
+            "summary": "签到异常记录分页（签到员限负责校区，可按场次过滤）",
+            "role": "staff",
+            "args": [
+              {
+                "$ref": "#/components/schemas/CheckinExceptionPageQuery"
+              }
+            ],
+            "returns": {
+              "$ref": "#/components/schemas/CheckinExceptionPage"
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
               }
             ]
           }

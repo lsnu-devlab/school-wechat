@@ -185,9 +185,10 @@ test('系统管理员分配学院导出权限，学院菜单、深链接和导�
   await expect(page.getByRole('button',{name:'导出当前名单',exact:true})).toHaveCount(0)
   await page.goto('/#college-statistics')
   await page.getByText('项目名额与签到',{exact:true}).click()
-  const usageRows=page.locator('main .t-table tbody tr')
-  await expect(usageRows.first()).toContainText('人工智能与机器人学院')
-  for(const row of await usageRows.all())await expect(row).toContainText('人工智能与机器人学院')
+  // #75 接入真实统计后不再注入样例；学院端保留该页签、只看本院校区，且不显示学校专用的单项分析。
+  await expect(page.getByRole('heading',{name:'项目名额与签到',exact:true})).toBeVisible()
+  await expect(page.locator('main .table-wrap thead')).toContainText('校区')
+  await expect(page.locator('main .table-wrap thead')).toContainText('签到率')
   await expect(page.getByText('单项分析',{exact:true})).toHaveCount(0)
   await page.goto('/#students')
   await sidebar.getByText('成绩与统计',{exact:true}).click()
@@ -320,11 +321,12 @@ test('预约查询按项目筛选回第一页，列表与导出共用条件且�
   })
   await page.goto('/#bookings')
   await expect(page.getByText('共 150 条预约记录', { exact: true })).toBeVisible()
-  const projectSelect = page.locator('.toolbar .t-select__wrap').first()
+  // 第 1 个下拉是签到状态，第 2 个是项目筛选（#74 的 10 项预约目录，含身高、体重）。
+  const projectSelect = page.locator('.toolbar .t-select__wrap').nth(1)
   await projectSelect.click()
-  // #74 合并后预约项目目录为 10 项（含身高、体重），整场固定排在最后；此处沿用 #80 的预约查询 UI。
   expect(await page.locator('.t-select-option').allTextContents()).toEqual([
     '全部项目',
+    '整场',
     '身高',
     '体重',
     '肺活量',
@@ -335,7 +337,6 @@ test('预约查询按项目筛选回第一页，列表与导出共用条件且�
     '50米跑',
     '800米跑',
     '1000米跑',
-    '整场',
   ])
   await page.locator('.t-select-option').filter({ hasText: /^整场$/ }).click()
   await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1, itemCode: 'whole' })
@@ -349,7 +350,6 @@ test('预约查询按项目筛选回第一页，列表与导出共用条件且�
   await projectSelect.click()
   await page.locator('.t-select-option').filter({ hasText: /^肺活量$/ }).click()
   await expect.poll(() => requests.at(-1)?.args[0]).toMatchObject({ page: 1, itemCode: 'vital' })
-  // 10 项预约目录下样例按 i % 10 轮转：全量 150 条中肺活量（非整场）为 10 条。
   await expect(page.getByText('共 10 条预约记录', { exact: true })).toBeVisible()
   const projectRows = page.locator('.table-wrap tbody tr')
   await expect(projectRows).toHaveCount(10)
@@ -421,9 +421,8 @@ test('学院预约查询和导出只包含本院记录并保持项目筛选', as
   expect(allRows).toHaveLength(77)
   expect(allRows[0]).toEqual(['学号', '姓名', '学院', '班级', '测试日期', '时段', '地点', '项目', '状态'])
   expect(allRows.slice(1).every((row) => row[2] === '人工智能与机器人学院' && row[7] && !row[7].includes('undefined'))).toBe(true)
-  const projectSelect = page.locator('.toolbar .t-select__wrap').first()
-  await projectSelect.click()
-  // 10 项预约目录下：学院范围内「肺活量」共 6 条（含王同学 2026001003）。
+  // 项目筛选：学院范围内「肺活量」共 6 条（10 项预约目录轮转），包含王同学 2026001003。
+  await page.locator('.toolbar .t-select__wrap').nth(1).click()
   await page.locator('.t-select-option').filter({ hasText: /^肺活量$/ }).click()
   await expect(page.getByText('共 6 条预约记录', { exact: true })).toBeVisible()
   const studentRow = page.getByRole('row').filter({ hasText: '2026001003' })
@@ -445,6 +444,7 @@ test('学院预约查询和导出只包含本院记录并保持项目筛选', as
   await expect(page.getByRole('heading', { name: '本院工作概览', exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
+
 test('账号管理支持预录教师并按版本停用',async({page})=>{
  await openSidebar(page,'账号管理')
  await page.getByRole('button',{name:'预录账号',exact:true}).click()
@@ -597,7 +597,8 @@ test('预约签到筛选只有三个唯一选项且结果一致', async ({ page 
   await page.goto('/#bookings')
   // 服务端分页不保证指定学生在第一页；先限定到已知的少量名单再检查状态。
   await page.getByPlaceholder('搜索姓名、学号或预约码').fill('202600100')
-  const select = page.locator('.toolbar .t-select__wrap').last()
+  // 工具栏新增「项目」筛选后，签到状态下拉是第一个 t-select。
+  const select = page.locator('.toolbar .t-select__wrap').first()
   await select.click()
   expect(await page.locator('.t-select-option').allTextContents()).toEqual([
     '全部',
@@ -963,4 +964,105 @@ test('场次按项目配置名额：苏稽分室内外两组、总容量自动�
   await expect(drawer).toHaveClass(/t-drawer--open/)
   await expect(drawer.locator('.project-item').filter({ hasText: '肺活量' }).locator('input')).toHaveValue('2')
   await expect(drawer.locator('.project-item').filter({ hasText: '50米跑' }).locator('input')).toHaveValue('3')
+})
+
+test('预约名单按项目筛选、导出项目列，并与项目名额签到统计对上', async ({ page, request }) => {
+  const base = `http://127.0.0.1:${process.env.TEST_SQL_PORT || '5190'}`
+  async function call(group: string, action: string, args: unknown[], accessToken?: string) {
+    const response = await request.post(base + '/' + group, { data: { action, args, accessToken } })
+    const result = await response.json()
+    expect(result.success, JSON.stringify(result)).toBe(true)
+    return result.data
+  }
+  const school = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fitness-cloudbase-session-v1')!).accessToken as string)
+  const system = (await call('auth', 'login', ['system-test', 'System-test-123!'])).accessToken
+  const rounds = await call('admin', 'getRounds', [], school)
+  const day = new Date(Date.now() + 2 * 86400000 + 8 * 3600000).toISOString().slice(0, 10)
+  const created = await call('admin', 'saveSession', [{
+    roundId: rounds[0].id, title: '项目运营回归场次', location: '北校区操场', campus: '海棠校区',
+    date: day, startTime: '09:00', endTime: '10:00', bookingDeadline: day + 'T08:00',
+    state: 'open', capacity: 5, items: [{ itemCode: 'vital', capacity: 2 }, { itemCode: 'sprint', capacity: 2 }, { itemCode: 'jump', capacity: 1 }],
+  }], school)
+  await call('admin', 'importStudents', ['学号,姓名,性别,年级,学院,班级,校区\r\n2026009001,项目测试学生,男,1,人工智能与机器人学院,测试班,海棠校区'], school)
+  const person = (await call('admin', 'getStudents', [], school)).find((s: any) => s.studentNo === '2026009001')
+  const password = 'Item-test-password-123!'
+  await call('auth', 'provisionAccount', [{ username: 'item-student', password, studentId: person.id }], system)
+  const studentToken = (await call('auth', 'login', ['item-student', password])).accessToken
+  const booking = await call('appointment', 'createBooking', [{ slotId: created.id, itemCodes: ['vital', 'sprint'], requestId: crypto.randomUUID() }], studentToken)
+  expect(booking.items.length).toBe(2)
+
+  // 预约名单：项目列 + 按项目筛选。
+  await page.goto('/#bookings')
+  await page.getByPlaceholder('搜索姓名、学号或预约码').fill('项目测试学生')
+  const studentRow = page.getByRole('row').filter({ hasText: '项目测试学生' })
+  await expect(studentRow).toContainText('肺活量')
+  await expect(studentRow).toContainText('50米跑')
+  await page.locator('.toolbar .t-select').nth(1).click()
+  await page.locator('.t-select-option').getByText('肺活量', { exact: true }).click()
+  await expect(studentRow).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: '陈同学' })).toHaveCount(0)
+  await expect(page.locator('.table-toolbar')).toContainText('共 1 条预约记录')
+  // 导出使用同一筛选条件，CSV 含项目列且只有当前条件的 1 条。
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: '导出当前名单' }).click()
+  const csv = await readFile(await (await download).path(), 'utf8')
+  expect(csv).toContain('"项目"')
+  expect(csv).toContain('肺活量（北校区操场）、50米跑（北校区操场）')
+  expect(csv).toContain('项目测试学生')
+  expect(csv.split('\r\n').filter(line => line.includes('项目测试学生')).length).toBe(1)
+  // 按“整场”筛选：项目场次预约不出现。
+  await page.locator('.toolbar .t-select').nth(1).click()
+  await page.locator('.t-select-option').getByText('整场', { exact: true }).click()
+  await expect(page.getByRole('row').filter({ hasText: '项目测试学生' })).toHaveCount(0)
+  await expect(page.locator('.table-toolbar')).toContainText('共 0 条预约记录')
+
+  // 项目名额与签到统计：真实名额/占用/剩余/签到率，占用为 0 显示“无样本”。
+  await page.goto('/#statistics')
+  await page.getByText('项目名额与签到', { exact: true }).click()
+  await expect(page.getByRole('heading', { name: '项目名额与签到', exact: true })).toBeVisible()
+  const vitalRow = page.getByRole('row').filter({ hasText: '肺活量' })
+  await expect(vitalRow).toContainText('2')
+  await expect(vitalRow).toContainText('1')
+  await expect(vitalRow).toContainText('0%')
+  const jumpRow = page.getByRole('row').filter({ hasText: '立定跳远' })
+  await expect(jumpRow).toContainText('无样本')
+  const usageText = await page.locator('main').innerText()
+  expect(usageText).toContain(day)
+  expect(usageText).toContain('海棠校区')
+})
+
+test('学院账号预约查询：本院本校区、不显示预约码、无学校场次筛选且不能绕过边界', async ({ page, request }) => {
+  const base = `http://127.0.0.1:${process.env.TEST_SQL_PORT || '5190'}`
+  const systemLogin = await request.post(base + '/auth', { data: { action: 'login', args: ['system-test', 'System-test-123!'] } })
+  const systemToken = (await systemLogin.json()).data.accessToken as string
+  const provision = await request.post(base + '/auth', { data: { action: 'provisionAccount', accessToken: systemToken, args: [{ username: 'college-bookings', password: 'Browser-test-password-123!', role: 'college_administrator', college: '人工智能与机器人学院', permissions: ['students.view'] }] } })
+  const provisionBody=await provision.json(); expect(provisionBody.success, JSON.stringify(provisionBody)).toBe(true)
+  await page.getByRole('button', { name: '退出登录', exact: true }).click()
+  await page.getByPlaceholder('请输入管理员账号').fill('college-bookings')
+  await page.getByPlaceholder('请输入密码').fill('Browser-test-password-123!')
+  await page.getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '本院工作概览', exact: true })).toBeVisible()
+  const sidebar = page.locator('.sidebar')
+  await sidebar.getByText('体测业务', { exact: true }).click()
+  await sidebar.getByText('预约查询', { exact: true }).click()
+  await expect(page.getByRole('heading', { name: '预约查询', exact: true })).toBeVisible()
+  // 学院没有学校专用的场次筛选入口，但保留项目与签到状态筛选。
+  await expect(page.getByRole('button', { name: '全部场次', exact: true })).toHaveCount(0)
+  await expect(page.locator('.toolbar .t-select')).toHaveCount(2)
+  await expect(page.locator('.table-toolbar')).toContainText('条预约记录')
+  // 名单只包含本院学生，且接口不返回预约码。
+  const collegeToken = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fitness-cloudbase-session-v1')!).accessToken as string)
+  const call = async (group: string, action: string, args: unknown[]) => (await (await request.post(base + '/' + group, { data: { action, args, accessToken: collegeToken } })).json())
+  const list = await call('admin', 'getBookingPage', [{ page: 1, pageSize: 100 }])
+  expect(list.success).toBe(true)
+  expect(list.data.items.length).toBeGreaterThan(0)
+  expect(list.data.items.every((row: any) => row.student.college === '人工智能与机器人学院')).toBe(true)
+  expect(list.data.items.every((row: any) => row.credential === '')).toBe(true)
+  // 学校专用场次接口、checkin 组均被拒绝。
+  expect((await call('admin', 'getSessionOptionPage', [{ page: 1, pageSize: 20 }])).success).toBe(false)
+  expect((await call('admin', 'getSessions', [])).success).toBe(false)
+  expect((await call('checkin', 'getBookingPage', [{ page: 1, pageSize: 20 }])).success).toBe(false)
+  expect((await call('checkin', 'findCredential', ['anything'])).success).toBe(false)
+  // 跨院参数被拒。
+  expect((await call('admin', 'getBookingPage', [{ page: 1, pageSize: 20, college: '体育学院' }])).success).toBe(false)
 })

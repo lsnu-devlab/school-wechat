@@ -1,5 +1,7 @@
 import { adminService } from '../../services/admin.service'
+import { checkinExceptionService } from '../../services/checkin-exception.service'
 import { bookingView, retire, runAction, isActive } from '../../view'
+import type { CheckinException } from '../../models'
 Component({
   data: {
     busy: false,
@@ -8,10 +10,47 @@ Component({
     sessionId: '',
     booking: null as ReturnType<typeof bookingView> | null,
     dialog: false,
+    exceptionOpen: false,
+    exceptionReason: '',
+    exceptionBusy: false,
+    exceptionError: '',
+    exceptions: [] as (CheckinException & { createdText: string })[],
+    exceptionTotal: 0,
   },
   methods: {
     onLoad(query: Record<string, string>) {
       this.setData({ sessionId: query.sessionId || '' })
+      void this.loadExceptions()
+    },
+    async loadExceptions() {
+      try {
+        const result = await checkinExceptionService.page({ page: 1, pageSize: 20, ...(this.data.sessionId ? { sessionId: this.data.sessionId } : {}) })
+        if (!isActive(this)) return
+        this.setData({
+          exceptions: result.items.map(item => ({ ...item, createdText: new Date(item.createdAt).toLocaleString('zh-CN', { hour12: false }) })),
+          exceptionTotal: result.total,
+        })
+      } catch { /* 异常列表失败不阻塞现场核验 */ }
+    },
+    openException() { this.setData({ exceptionOpen: true, exceptionReason: '', exceptionError: '' }) },
+    cancelException() { this.setData({ exceptionOpen: false, exceptionReason: '', exceptionError: '' }) },
+    inputException(event: WechatMiniprogram.CustomEvent<{ value: string }>) { this.setData({ exceptionReason: event.detail.value }) },
+    async saveException() {
+      const booking = this.data.booking
+      if (!booking || this.data.exceptionBusy) return
+      const reason = String(this.data.exceptionReason || '').trim()
+      if (reason.length < 2) { this.setData({ exceptionError: '请填写异常原因（2—200 字）' }); return }
+      this.setData({ exceptionBusy: true, exceptionError: '' })
+      try {
+        await checkinExceptionService.add(booking.id, reason)
+        if (!isActive(this)) return
+        this.setData({ exceptionOpen: false, exceptionReason: '' })
+        wx.showToast({ title: '异常已记录', icon: 'success' })
+        await this.loadExceptions()
+      } catch (error) {
+        if (!isActive(this)) return
+        this.setData({ exceptionError: error instanceof Error ? error.message : '登记失败，请重试' })
+      } finally { if (isActive(this)) this.setData({ exceptionBusy: false }) }
     },
     onUnload() {
       retire(this)

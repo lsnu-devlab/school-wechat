@@ -16,7 +16,7 @@ export default defineConfig({
   webServer: [{
     command: 'node ../cloudfunctions/scripts/compile.cjs && node ../cloudfunctions/tests/support/web-server.cjs',
     url: `http://127.0.0.1:${sqlPort}`,
-    env: { TEST_SQL_PORT: sqlPort, SPORTS_ADMIN_PREVIEW: '1' },
+    env: { TEST_SQL_PORT: sqlPort },
     reuseExistingServer: false,
     timeout: 120000,
   }, {

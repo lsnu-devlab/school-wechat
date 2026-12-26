@@ -31,6 +31,6 @@ export function createQueryPages(pool:SqlPool,decrypt:(value:string)=>string){
   const counts=(await c.query("SELECT coalesce(sum(a.occupied_count),0) AS booked,coalesce(sum(a.checked_in_count),0) AS signed FROM fitness.sessions s JOIN fitness.session_attendance a ON a.session_id=s.id WHERE s.start_at>=($1::date::timestamp AT TIME ZONE 'Asia/Shanghai') AND s.start_at<(($1::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')"+(campus?" AND (s.campus=$2 OR s.campus='')":''),value)).rows[0]
   return {...q,total,day,items:rows.map(adminSession),counts:{booked:Number(counts.booked),checkedIn:Number(counts.signed)}}
  })},
- projectUsage(value:unknown,scopeCollege?:string){return projectUsageStats(value,scopeCollege)}
+ projectUsage(value:unknown,scopeCollege?:string,scopeCampus?:string|null){return projectUsageStats(pool,value,scopeCollege,scopeCampus)}
  }
 }

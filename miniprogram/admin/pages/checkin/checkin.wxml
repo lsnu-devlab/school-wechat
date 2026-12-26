@@ -59,6 +59,13 @@
         </view>
         <view class="admin-caption">{{booking.session.location}}</view>
       </view>
+      <view class="credential-items" wx:if="{{booking.items && booking.items.length}}">
+        <view class="admin-caption">预约项目（{{booking.items.length}} 项）</view>
+        <view class="credential-item" wx:for="{{booking.items}}" wx:key="code">
+          <text class="credential-item-name">{{item.name}}</text>
+          <text class="admin-caption">{{item.venue}}</text>
+        </view>
+      </view>
       <view class="admin-actions">
         <t-button
           wx:if="{{booking.canCheckin}}"
@@ -80,6 +87,32 @@
       </view>
       <view wx:if="{{!booking.canCheckin}}" class="admin-caption">
         预约码仅在预约时段内有效，已核验的凭证不能重复使用。
+      </view>
+      <view class="exception-entry">
+        <t-button wx:if="{{!exceptionOpen}}" variant="outline" size="small" disabled="{{busy}}" bind:tap="openException">登记异常</t-button>
+      </view>
+      <view wx:if="{{exceptionOpen}}" class="exception-form">
+        <view class="admin-caption">异常只留记录，不改变签到状态。</view>
+        <t-input value="{{exceptionReason}}" placeholder="请填写异常原因（2—200字）" maxlength="200" disabled="{{exceptionBusy}}" bind:change="inputException" />
+        <view wx:if="{{exceptionError}}" class="exception-error">{{exceptionError}}</view>
+        <view class="exception-actions">
+          <t-button size="small" variant="outline" disabled="{{exceptionBusy}}" bind:tap="cancelException">取消</t-button>
+          <t-button size="small" theme="primary" loading="{{exceptionBusy}}" disabled="{{exceptionBusy}}" bind:tap="saveException">保存异常记录</t-button>
+        </view>
+      </view>
+    </view>
+    <view class="admin-card" wx:if="{{exceptions.length}}">
+      <view class="admin-row">
+        <view class="admin-title">异常记录</view>
+        <text class="admin-caption">共 {{exceptionTotal}} 条</text>
+      </view>
+      <view class="exception-item" wx:for="{{exceptions}}" wx:key="id">
+        <view class="admin-row">
+          <text class="admin-title">{{item.student.name}} {{item.student.studentNo}}</text>
+          <text class="admin-caption">{{item.createdText}}</text>
+        </view>
+        <view class="admin-caption">异常原因：{{item.reason}}</view>
+        <view class="admin-caption">{{item.session.date}} {{item.session.title}} · 登记人 {{item.handledBy}}</view>
       </view>
     </view>
   </view>
