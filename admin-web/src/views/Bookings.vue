@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import RefreshButton from '../components/RefreshButton.vue'
 defineOptions({ name: 'BookingsPage' })
-import { computed, onActivated, onDeactivated, onBeforeUnmount, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { DownloadIcon } from 'tdesign-icons-vue-next'
 import { adminService } from '../services/admin'
+import { campusFilter } from '../composables/campus-filter'
 import { schoolAccess } from '../services/auth'
 import {managementService} from '../services/management'
 import type { AdminSession, AdminBooking } from '../services/admin'
@@ -28,6 +29,7 @@ const itemOptions = [
   ...BOOKING_PROJECTS.map(row => ({ value: row.code, label: row.name })),
 ]
 const bookingQuery = (page: number, pageSize=20): BookingPageQuery => ({
+  ...(schoolAccess.value&&campusFilter.value?{campus:campusFilter.value}:{}),
   page,pageSize,search:search.value.trim(),attendance:status.value,
   ...(sessionId.value==='all'?{}:{sessionId:sessionId.value}),
   ...(itemCode.value==='all'?{}:{itemCode:itemCode.value}),
@@ -54,9 +56,13 @@ function searchChanged(){cancelSearch();searchTimer=setTimeout(()=>{searchTimer=
 onDeactivated(cancelSearch)
 onBeforeUnmount(cancelSearch)
 const optionVisible=ref(false),optionRows=ref<AdminSession[]>([]),optionPage=ref(1),optionTotal=ref(0),optionSearch=ref(''),optionLoading=ref(false),optionError=ref(''),selectedSessionLabel=ref('全部场次')
-async function loadOptions(page=1){if(optionLoading.value)return;optionPage.value=page;optionLoading.value=true;optionError.value='';try{const r=await managementService.getSessionPage({page,pageSize:20,search:optionSearch.value});optionRows.value=r.items;optionTotal.value=r.total}catch(e){optionError.value=e instanceof Error?e.message:'加载失败'}finally{optionLoading.value=false}}
+async function loadOptions(page=1){if(optionLoading.value)return;optionPage.value=page;optionLoading.value=true;optionError.value='';try{const r=await managementService.getSessionPage({page,pageSize:20,search:optionSearch.value,...(campusFilter.value?{campus:campusFilter.value}:{})});optionRows.value=r.items;optionTotal.value=r.total}catch(e){optionError.value=e instanceof Error?e.message:'加载失败'}finally{optionLoading.value=false}}
 function openOptions(){optionVisible.value=true;void loadOptions(1)}
 function chooseSession(row:AdminSession|null){sessionId.value=row?.id||'all';selectedSessionLabel.value=row?row.date+' '+row.startTime+' '+row.title:'全部场次';optionVisible.value=false;filterChanged()}
+watch(campusFilter,()=>{
+  cancelSearch()
+  chooseSession(null)
+})
 const columns = computed(() => [
   { colKey: 'student', title: '学生', width: 170 },
   { colKey: 'class', title: '学院 / 班级', width: 225 },

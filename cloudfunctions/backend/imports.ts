@@ -75,7 +75,7 @@ function resultRecord(person:AdminStudent,cells:string[],meta:ImportMeta,now:num
     ['sprint','50 米跑','秒'],['reach','坐位体前屈','cm'],['jump','立定跳远','cm'],
     [female?'situp':'pullup',female?'1 分钟仰卧起坐':'引体向上','次'],
     [female?'run800':'run1000',female?'800 米跑':'1000 米跑','秒']]
-  const items:TestItem[]=defs.map(([id,name,unit],i)=>({id,name,unit,value:values[i],score:null,status:'measured',statusText:'已测量'}))
+  const items:TestItem[]=defs.map<TestItem>(([id,name,unit],i)=>({id,name,unit,value:values[i],score:null,status:'measured',statusText:'已测量'})).filter((_,i)=>meta.kind!=='retest'||cells[i+4]?.trim())
   const report={id:randomUUID(),academicYear:meta.academicYear,batch:meta.name,date:meta.date,totalScore:null as number|null,
     grade:'待评定',updatedAt:new Date(now).toISOString(),sex:person.sex,collegeYear:Number(cells[3]) as AdminStudent['collegeYear'],items}
   const assessment=evaluateReport(report)
@@ -94,7 +94,9 @@ export async function previewImport(c:SqlClient,actorId:string,csv:unknown,metad
   const meta:ImportMeta={name:text(input.name,50),academicYear:start+'—'+(start+1),date:date(input.date),roundId,...(kind==='retest'?{kind:'retest' as const}:{})}
   if(meta.date>shanghaiDay(now))bad('测试日期不能晚于今天')
   const table=csvTable(csv,csvHeaders),seen=new Set<string>(),rows:ImportPreview['rows']=[]
-  for(const [index,cells] of table.slice(1).entries()){
+  for(const [index,columns] of table.slice(1).entries()){
+    const cells=kind==='retest'&&columns.length>=4&&columns.length<12
+      ? [...columns,...Array<string>(12-columns.length).fill('')] : columns
     const errors:string[]=[],studentNo=cells[0]||'',name=cells[1]||''
     const raw=(await c.query('SELECT * FROM fitness.students WHERE student_no=$1',[studentNo])).rows[0]
     if(cells.length!==12)errors.push('列数与模板不一致')
@@ -104,12 +106,15 @@ export async function previewImport(c:SqlClient,actorId:string,csv:unknown,metad
     if(seen.has(studentNo))errors.push('文件内学号重复')
     seen.add(studentNo)
     const values=cells.slice(4).map(x=>/^-?\d+(\.\d+)?$/.test(x)?Number(x):NaN)
-    if(values.some(value=>!isMeasurementValue(value)))errors.push('测量值无效，最多三位小数')
-    if(values.length!==8||values.some((v,i)=>!Number.isFinite(v)||(i===4?false:i===6?v<0||!Number.isInteger(v):v<=0))||
-      !Number.isInteger(values[2])||!Number.isInteger(values[7]))errors.push('测量值格式有误，次数、肺活量和耐力秒数须为整数')
+    const provided=values.flatMap((value,index)=>kind==='retest'&&!cells[index+4]?.trim()?[]:[{value,index}])
+    if(!provided.length)errors.push('至少填写一个实测项目')
+    if(provided.some(({value})=>!isMeasurementValue(value)))errors.push('测量值无效，最多三位小数')
+    if(values.length!==8||provided.some(({value:v,index:i})=>
+      !Number.isFinite(v)||(i!==4&&(i===6?v<0:v<=0))||([2,6,7].includes(i)&&!Number.isInteger(v))))
+      errors.push('测量值格式有误，次数、肺活量和耐力秒数须为整数')
     // 补测成绩必须能追溯到该轮次已发布原成绩（发布时将覆盖它）。
     if(kind==='retest'&&raw&&!errors.length){
-      const original=(await c.query("SELECT 1 FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id WHERE f.student_id=$1 AND b.round_id=$2 AND b.published AND b.kind<>'retest' LIMIT 1",[raw.id,roundId])).rows.length
+      const original=(await c.query("SELECT 1 FROM fitness.fitness_reports f JOIN fitness.result_batches b ON b.id=f.batch_id WHERE f.student_id=$1 AND b.round_id=$2 AND b.published AND b.kind<>'retest' AND f.source<>'exempt' LIMIT 1",[raw.id,roundId])).rows.length
       if(!original)errors.push('该轮次没有已发布原成绩，不能导入补测成绩')
     }
     rows.push({line:index+2,studentNo,name,errors,record:raw&&!errors.length?resultRecord(student(raw),cells,meta,now):null})
@@ -165,14 +170,16 @@ export async function publish(c:SqlClient,actorId:string,id:string,published:boo
   // 补测批次发布即覆盖原成绩并写修订历史，不可撤回（更正走成绩修订）。
   if(isRetest&&!published)throw new BusinessError('CONFLICT','补测批次发布后不可撤回；如需更正请通过成绩修订处理')
   if(Number(row.version)!==version)throw new BusinessError('VERSION_CONFLICT','成绩批次已变更')
-  if(published){
+  if(row.published===published)return getBatch(c,id)
+  if(published&&!isRetest){
     const batch=await getBatch(c,id)
     if(!batch.records.length||batch.records.some(x=>!evaluateReport(x.report).complete))throw new BusinessError('CONFLICT','成绩不完整或待核分，不能发布')
   }
   if(isRetest){
     // 补测成绩发布：逐项覆盖同一学生同轮次最近已发布原成绩，自动写修订历史（source='retest'）；
     // 覆盖后补测批次的临时报告删除，原报告成为最新成绩，统计与学院报表按新值。
-    await coverWithRetest(c,actorId,id)
+    const originalBatches=await coverWithRetest(c,actorId,id)
+    for(const originalId of originalBatches)await archiveBatch(c,originalId,actorId)
     await c.query('UPDATE fitness.result_batches SET published=true,published_at=clock_timestamp(),published_by=$2::uuid,version=version+1,updated_at=clock_timestamp() WHERE id=$1',[id,actorId])
     await c.query('INSERT INTO fitness.admin_events(id,actor_id,action,target_id) VALUES($1,$2,$3,$4)',[randomUUID(),actorId,'publish_retest',id])
     return getBatch(c,id)

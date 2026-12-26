@@ -1,6 +1,6 @@
 import {test,expect,type Page} from '@playwright/test'
 const base=`http://127.0.0.1:${process.env.TEST_SQL_PORT||'5190'}`
-async function login(page:Page,username:string,password:string){await page.goto('/#login');await page.getByPlaceholder('请输入管理员账号').fill(username);await page.getByPlaceholder('请输入密码',{exact:true}).fill(password);await page.getByRole('button',{name:'登录',exact:true}).click()}
+async function login(page:Page,username:string,password:string){await page.goto('/#login');await page.getByPlaceholder('请输入管理员账号').fill(username);await page.getByPlaceholder('请输入密码',{exact:true}).fill(password);await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page.getByRole('button',{name:'退出登录',exact:true})).toBeVisible()}
 test('统一消息、预警、学年档案与XLSX在系统学校学院身份下连通',async({page,request})=>{
  test.setTimeout(120000);await request.post(base+'/__reset')
  async function api(token:string,group:string,action:string,args:unknown[]=[]){const r=await(await request.post(base+'/'+group,{data:{action,args,accessToken:token||undefined}})).json();expect(r.success,JSON.stringify(r)).toBe(true);return r.data}

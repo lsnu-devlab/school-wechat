@@ -10,7 +10,7 @@
 4. **不限次数**：同一轮次、同一项目可多次预约不同补测场次；不返回 `attemptsUsed/attemptsLimit`（前端自动隐藏次数）。仅保留「同一时段唯一」（`bookings_active_student_session_uq`）。
 5. **轮次归属**：补测场次挂**原成绩所在轮次**（`round_id`）；补测预约必须指向本人已发布原成绩，且该报告 `round_id` 与场次一致。
 6. **与原预约共存**：补测预约与原普通预约可共存（同轮同项目也可各有一条）；普通预约的「同轮同项目唯一 / 旧整场唯一」只统计普通预约（`retest_report_id IS NULL`），不被补测预约挡住。补测预约占补测场次的项目名额，可取消（释放名额）；**补测预约不支持改约**（取消后重约），普通预约也不能改到补测场次。
-7. **成绩覆盖**：补测成绩沿用成绩导入（`previewImport` / `confirmImport` 的 `kind:'retest'`）录入；**发布时**逐项覆盖同一学生同轮次最近一份已发布原成绩，按评分标准重新计总分/等级；发布后原成绩即新值，统计、学院报表、学生成绩列表/详情都读同一份权威报告。补测批次本身不生成独立成绩（发布后删除临时报告），不进入成绩列表/统计。
+7. **成绩覆盖**：补测成绩沿用成绩导入（`previewImport` / `confirmImport` 的 `kind:'retest'`）录入；**发布时**逐项覆盖同一学生同轮次最近一份已发布原成绩，按评分标准重新计总分/等级；发布后原成绩即新值，统计、学院报表、学生成绩列表/详情都读同一份权威报告。补测批次本身不生成独立成绩（发布后删除临时报告），不进入成绩列表/统计。补测导入仅填写实测项目，未填写项目保留原值和人工核分。
 8. **自动写修订历史**：每次覆盖写一条 `report_revisions`：`source='retest'`、`reason='补测覆盖（<补测批次名>）'`、`actor_id=发布人`、`occurred_at=发布时间`、`before_report` / `after_report` 全量快照（含每项值/分/状态与总分等级）。`getReportRevisions` 返回 `source:'retest'`；学院/学校可在「成绩覆盖记录」分页查询前后值、操作人、时间、原因。
 9. **不可撤回**：补测批次发布后不可撤回（`setPublished(...false)` 返回 `CONFLICT`）；更正走既有成绩修订（`reviseReport`）或重新导入补测并发布（再写一条覆盖修订）。
 
@@ -75,10 +75,10 @@
 - `admin/confirmImport(token)`：按 `metadata.kind` 写 `result_batches.kind`。
 - `admin/setPublished(id, true, version)`：`kind='retest'` 时调用 `cloudfunctions/backend/revisions.ts` 的 `coverWithRetest`：
   1. 取该批次所有补测报告，逐人找同一学生、同一轮次、已发布、`kind<>'retest'` 的最近原成绩（按批次 `test_date DESC, updated_at DESC, id DESC`）；找不到或原成绩为免测 → `CONFLICT`（整批事务回滚）。
-  2. 用补测报告各项目的 `measured_value/status` 覆盖原报告 `report_items`，清空原人工核分（`review_score/bonus/reason`）；`evaluateReport` 重新计各项分与总分/等级；`fitness_reports.version+1, updated_at=clock_timestamp()`。
+  2. 用补测报告各项目的 `measured_value/status` 覆盖原报告 `report_items`，被覆盖项采用本次补测核分或按新测量值评分；`evaluateReport` 重新计各项分与总分/等级；`fitness_reports.version+1, updated_at=clock_timestamp()`。
   3. 写 `report_revisions(source='retest', reason='补测覆盖（批次名）', actor_id=发布人, occurred_at=now(), before/after 全量 FitnessReport)`。
-  4. 删除补测批次的临时 `report_items`/`fitness_reports`（原始补测数据保留在 `after_report`），原报告成为唯一/最新成绩。
-  5. 写 `admin_events('publish_retest')`；不写 `archive_events`、不重复发成绩通知/健康预警（原报告已存在，统计按新值）。
+  4. 删除补测批次的临时 `report_items`/`fitness_reports`（原始补测数据保留在 `after_report`），草稿修订历史保留在原报告下并标注来源，原报告成为唯一的正式成绩。
+  5. 写 `admin_events('publish_retest')`；原批次增加版本并生成归档快照，旧快照继续保留。补测批次不生成独立归档，不重复发送发布通知或健康预警。
 - 补测批次发布后不可撤回；未发布前原成绩不变。
 - 幂等/并发：发布在事务 + 乐观版本下进行；覆盖记录与修订在同一事务内写入，条数一致。
 
@@ -87,15 +87,15 @@
 - `admin/getRetestCoveragePage({page,pageSize,date?,project?,search?,college?})` → `RetestCoveragePage`（见 `shared/administration.ts`）：
   - `items[]`：`id/reportId/occurredAt/actor/reason/batchName(被覆盖原成绩批次)/student{id,name,studentNo,college,className}/date(覆盖日期,上海)/testDate/totalBefore/totalAfter/gradeBefore/gradeAfter/changed[{code,name,beforeValue,afterValue,beforeScore,afterScore,beforeStatus,afterStatus}]`；
   - `filters.dates` 为实际覆盖日期（降序）、`filters.projects` 为实际发生变化的项目（按项目目录顺序）；`total` 为同筛选全量条数，分页 `LIMIT/OFFSET`；
-  - 学院账号需 `reports.view`，固定本院学生范围；传其他 `college` → `FORBIDDEN`；无权限 → `FORBIDDEN`。学校管理员看全部。
+  - 学院账号需 `reports.view`，固定本院且本校区学生范围；传其他 `college` → `FORBIDDEN`；无权限 → `FORBIDDEN`。学校管理员看全部。
 - 电脑端新增页面「成绩覆盖记录」（`admin-web/src/views/RetestCoverage.vue`，菜单「成绩与统计」组，学校/有 `reports.view` 的学院可见）：关键词、覆盖日期、变更项目筛选；列覆盖时间/批次、学生、学院班级、变更项目前后值（含分数）、总分前后与等级、操作人、原因；服务端分页；选项来自 `filters`。
 - `admin/getReportRevisions` 的修订记录对 `source='retest'` 也返回 `source`，与覆盖记录可相互对照。
 
 ### 3.7 电脑端其他改动
 
 - **场次管理**（`Sessions.vue`）：表单新增「补测场次」开关（须同时开启按项目预约并填项目名额）；编辑回填；列表场次名称旁显示「补测」标签并提示「仅补测时段开放补考预约」；无项目时保存被前端拦截，后端同样校验。
-- **成绩导入**（`ImportResults.vue`）：表单新增「成绩类型」开关（普通成绩 / 补测成绩，`:custom-value="['import','retest']"`），随 `ImportMeta.kind` 提交；说明文案区分两种类型。
-- **批次管理**（`BatchManager.vue`）：`kind='retest'` 显示「补测」标签；发布/撤回按钮隐藏（补测批次不可撤回），对话框说明发布后覆盖原成绩并自动写覆盖记录；已发布后 `recordCount` 显示已覆盖。
+- **成绩导入**（`ImportResults.vue`）：表单新增「成绩类型」开关（关闭为普通成绩，开启为补测成绩），随 `ImportMeta.kind` 提交；说明文案区分两种类型。
+- **批次管理**（`BatchManager.vue`）：`kind='retest'` 显示「补测」标签；未发布批次可核验和发布，已发布补测批次隐藏撤回按钮，对话框说明发布后覆盖原成绩并自动写覆盖记录；已发布后 `recordCount` 显示已覆盖。
 - 统计/学院报表/学生成绩明细：全部读 `fitness_reports`（原报告已更新为新值）与 `b.published AND b.kind<>'retest'` 的既有口径；补测批次没有独立报告，不会重复计入。
 
 ## 4. 测试
@@ -114,7 +114,7 @@
 
 ## 5. 迁移与发布顺序
 
-1. 先执行 `database/migrations/0027_retest.sql`（只加列/改 CHECK/加索引，不改历史数据；默认值保持普通行为）。
+1. 按迁移顺序执行至 `0028_attendance_corrections.sql`。该迁移恢复场次视图授权并修正项目预约的名额释放规则。
 2. 发布云函数与小程序/管理端构建；补测场次需管理员在电脑端场次表单勾选「补测场次」并按项目设置名额。
 3. 补测成绩通过「成绩导入 → 成绩类型：补测成绩」录入并发布；发布即覆盖并写覆盖记录。
 4. 本次未部署、未 push、未创建 PR；与上游旧 PR #80/#81/#82/#84 不共用实现，如合并需按其分支重新对齐。

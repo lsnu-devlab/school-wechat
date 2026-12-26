@@ -31,9 +31,22 @@ export function archivesApi(pool:SqlPool){return async(actor:Actor,action:string
   const q=object(input),year=academicYear(q.year)
   return transaction(pool,async c=>{
    // Coordinate with publication, so a released batch cannot be revised halfway through a snapshot.
-   const batches=(await c.query('SELECT id FROM fitness.result_batches WHERE academic_year_start=$1 AND published ORDER BY id FOR UPDATE',[year])).rows
+   const batches=(await c.query('SELECT id FROM fitness.result_batches WHERE academic_year_start=$1 AND published AND kind<>\'retest\' ORDER BY id FOR UPDATE',[year])).rows
    let releases=0
-   for(const b of batches)if(await archiveBatch(c,String(b.id),actor.accountId)){releases++;await c.query("INSERT INTO fitness.archive_events(id,batch_id,actor_id,action) VALUES($1,$2,$3,'annual_archive')",[randomUUID(),b.id,actor.accountId])}
+   for(const batch of batches){
+    // 已上线旧版本的补测可能只增加过报告版本，补齐对应的归档版本。
+    await c.query(`UPDATE fitness.result_batches b SET version=b.version+1,updated_at=clock_timestamp()
+      WHERE b.id=$1 AND EXISTS (
+        SELECT 1 FROM fitness.archive_releases r
+        JOIN fitness.archive_records a ON a.release_id=r.id
+        JOIN fitness.fitness_reports f ON f.id=a.report_id
+        WHERE r.batch_id=b.id AND r.batch_version=b.version AND f.version>a.report_version
+      )`,[batch.id])
+    if(await archiveBatch(c,String(batch.id),actor.accountId)){
+     releases++
+     await c.query("INSERT INTO fitness.archive_events(id,batch_id,actor_id,action) VALUES($1,$2,$3,'annual_archive')",[randomUUID(),batch.id,actor.accountId])
+    }
+   }
    return {releases,batches:batches.length}
   })
  }

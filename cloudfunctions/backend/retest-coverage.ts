@@ -29,7 +29,7 @@ function changedItems(before: Snapshot, after: Snapshot): RetestCoverageChange[]
  * 成绩覆盖记录（#76）：列出补测批次发布时自动写入的修订（report_revisions.source='retest'），
  * 支持按覆盖日期、变更项目、关键词（姓名/学号）筛选；学院账号由调用方固定本院范围。
  */
-export async function retestCoveragePage(pool: SqlPool, input: unknown, scopeCollege?: string): Promise<RetestCoveragePage> {
+export async function retestCoveragePage(pool: SqlPool, input: unknown, scopeCollege?: string, campus?: string | null): Promise<RetestCoveragePage> {
   const q = object(input)
   const page = q.page === undefined ? 1 : integer(q.page, 1, 100000)
   const pageSize = q.pageSize === undefined ? 20 : integer(q.pageSize, 1, 100)
@@ -51,15 +51,16 @@ export async function retestCoveragePage(pool: SqlPool, input: unknown, scopeCol
           JOIN jsonb_array_elements(r.after_report->'items') ai ON ai->>'id'=b->>'id'
           WHERE ai->>'id'=$2 AND (ai->>'value' IS DISTINCT FROM b->>'value' OR ai->>'score' IS DISTINCT FROM b->>'score' OR ai->>'status' IS DISTINCT FROM b->>'status')))
         AND ($3='' OR s.name ILIKE '%'||$3||'%' OR s.student_no ILIKE '%'||$3||'%')
-        AND ($4::text IS NULL OR s.college=$4)`
-    const params = [day, project, search, college]
+        AND ($4::text IS NULL OR s.college=$4)
+        AND ($5::text IS NULL OR s.campus=$5)`
+    const params = [day, project, search, college, campus || null]
     const total = Number((await c.query('SELECT count(*) AS n' + where, params)).rows[0].n)
     const rows = (await c.query(
       "SELECT r.id,r.report_id,r.reason,r.occurred_at,r.before_report,r.after_report,a.subject AS actor,s.id AS student_id,s.name AS student_name,s.student_no,s.college,s.class_name," +
       "(r.occurred_at AT TIME ZONE 'Asia/Shanghai')::date::text AS occurred_date," +
       "(SELECT b.name FROM fitness.fitness_reports f2 JOIN fitness.result_batches b ON b.id=f2.batch_id WHERE f2.id=r.report_id) AS batch_name," +
       "(SELECT b.test_date::text FROM fitness.fitness_reports f2 JOIN fitness.result_batches b ON b.id=f2.batch_id WHERE f2.id=r.report_id) AS test_date" +
-      where + ' ORDER BY r.occurred_at DESC,r.id DESC LIMIT $5 OFFSET $6', [...params, pageSize, (page - 1) * pageSize])).rows
+      where + ' ORDER BY r.occurred_at DESC,r.id DESC LIMIT $6 OFFSET $7', [...params, pageSize, (page - 1) * pageSize])).rows
     const items: RetestCoverageRow[] = rows.map(r => {
       const before = (r.before_report || {}) as Snapshot
       const after = (r.after_report || {}) as Snapshot
@@ -72,11 +73,11 @@ export async function retestCoveragePage(pool: SqlPool, input: unknown, scopeCol
         changed: changedItems(before, after)}
     })
     // 筛选项同样来自真实覆盖记录（并按学院范围收敛），不写死日期/项目。
-    const scope = " AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM fitness.fitness_reports f JOIN fitness.students s ON s.id=f.student_id WHERE f.id=r.report_id AND s.college=$1))"
-    const dates = (await c.query("SELECT DISTINCT (r.occurred_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date FROM fitness.report_revisions r WHERE r.source='retest'" + scope + ' ORDER BY date DESC', [college])).rows.map(r => String(r.date))
+    const scope = " AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM fitness.fitness_reports f JOIN fitness.students s ON s.id=f.student_id WHERE f.id=r.report_id AND s.college=$1 AND ($2::text IS NULL OR s.campus=$2)))"
+    const dates = (await c.query("SELECT DISTINCT (r.occurred_at AT TIME ZONE 'Asia/Shanghai')::date::text AS date FROM fitness.report_revisions r WHERE r.source='retest'" + scope + ' ORDER BY date DESC', [college, campus || null])).rows.map(r => String(r.date))
     const codes = (await c.query(
       "SELECT DISTINCT ai->>'id' AS code FROM fitness.report_revisions r CROSS JOIN LATERAL jsonb_array_elements(r.after_report->'items') ai CROSS JOIN LATERAL jsonb_array_elements(r.before_report->'items') b WHERE r.source='retest' AND b->>'id'=ai->>'id' AND (ai->>'value' IS DISTINCT FROM b->>'value' OR ai->>'score' IS DISTINCT FROM b->>'score' OR ai->>'status' IS DISTINCT FROM b->>'status')" + scope,
-      [college])).rows.map(r => String(r.code))
+      [college, campus || null])).rows.map(r => String(r.code))
     const projects = BOOKING_PROJECTS.filter(row => codes.includes(row.code)).map(row => ({code: row.code, name: row.name}))
     return {items, total, page, pageSize, filters: {dates, projects}}
   })

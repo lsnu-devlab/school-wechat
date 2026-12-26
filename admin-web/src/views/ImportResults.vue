@@ -171,7 +171,7 @@ async function confirm() {
             ><t-form-item label="测试日期" required-mark
               ><t-date-picker v-model="meta.date" :disabled="busy"
             /></t-form-item></div
-        ><t-form-item label="成绩类型"><div class="kind-switch"><t-switch v-model="meta.kind" :custom-value="['import', 'retest']" :disabled="busy" /><span class="muted">{{ meta.kind === 'retest' ? '补测成绩：发布时逐项覆盖同一学生同轮次的原成绩并自动写覆盖记录；仅作补测成绩，不单独作为新成绩出现。' : '普通成绩：导入后新增一个成绩批次。' }}</span></div></t-form-item
+        ><t-form-item label="补测成绩"><div class="kind-switch"><t-switch v-model="meta.kind" :custom-value="['retest', 'import']" :disabled="busy" /><span class="muted">{{ meta.kind === 'retest' ? '补测成绩：仅填写实测项目，其他项目留空。发布时逐项覆盖同一学生同轮次的原成绩并自动写覆盖记录；仅作补测成绩，不单独作为新成绩出现。' : '普通成绩：导入后新增一个成绩批次。' }}</span></div></t-form-item
         ></t-form>
         <div class="step-label" style="margin-top: 14px">
           <span>2</span>上传并校验成绩

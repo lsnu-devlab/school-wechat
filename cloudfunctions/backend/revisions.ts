@@ -66,8 +66,11 @@ export async function reviseReport(c:SqlClient,actorId:string,input:unknown){
  */
 export async function coverWithRetest(c:SqlClient,actorId:string,batchId:string){
   const batch=(await c.query('SELECT * FROM fitness.result_batches WHERE id=$1',[batchId])).rows[0]
-  if(!batch||batch.kind!=='retest')return
+  if(!batch||batch.kind!=='retest')throw new BusinessError('CONFLICT','补测批次不存在')
   if(!batch.round_id)throw new BusinessError('CONFLICT','补测批次未关联体测轮次，不能发布')
+  // 与原批次的发布、撤回、修订和归档使用相同的锁顺序。
+  await c.query("SELECT id FROM fitness.result_batches WHERE round_id=$1 AND kind<>'retest' ORDER BY id FOR UPDATE",[batch.round_id])
+  const originalBatches=new Set<string>()
   const rows=(await c.query(reportSelect+' WHERE f.batch_id=$1 ORDER BY f.student_no_snapshot,f.id',[batchId])).rows
   if(!rows.length)throw new BusinessError('CONFLICT','补测批次没有成绩记录，不能发布')
   const batchName=String(batch.name||'补测成绩')
@@ -80,25 +83,33 @@ export async function coverWithRetest(c:SqlClient,actorId:string,batchId:string)
     const before=await report(c,original,(await loadItems(reportId)).rows)
     if(before.source==='exempt')throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 的原成绩为免测，不能覆盖`)
     const retestItems=(await loadItems(String(row.id))).rows
-    if(!retestItems.length)throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 的补测成绩为空，不能发布补测批次`)
-    // 逐项覆盖测量值与状态，清空原人工核分（按补测实测值重新计分）。
+    if(!retestItems.length||retestItems.some(item=>item.status!=='measured'||!before.items.some(existing=>existing.id===item.item_code)))throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 的补测项目缺少实测值或与原成绩项目不一致`)
+    // 仅覆盖实测项。清除原核分，并带入本次补测已明确录入的核分。
     for(const item of retestItems)
-      await c.query('UPDATE fitness.report_items SET measured_value=$3,status=$4,score=NULL,review_score=NULL,review_bonus=NULL,review_reason=NULL WHERE report_id=$1 AND item_code=$2',[reportId,item.item_code,item.measured_value,item.status])
+      await c.query('UPDATE fitness.report_items SET measured_value=$3,status=$4,score=NULL,review_score=$5,review_bonus=$6,review_reason=$7 WHERE report_id=$1 AND item_code=$2',
+        [reportId,item.item_code,item.measured_value,item.status,item.review_score,item.review_bonus,item.review_reason])
     const changed=await report(c,original,(await loadItems(reportId)).rows)
     const assessment=evaluateReport(changed)
+    if(!assessment.complete)throw new BusinessError('CONFLICT',`学生 ${row.name_snapshot} 覆盖后的成绩不完整，不能发布`)
     for(const item of changed.items){
       const score=assessment.rows.find(r=>r.id===item.id)?.score??null
       await c.query('UPDATE fitness.report_items SET score=$3 WHERE report_id=$1 AND item_code=$2',[reportId,item.id,score])
     }
     await c.query('UPDATE fitness.fitness_reports SET standard_score=$2,bonus_score=$3,total_score=$4,grade=$5,version=version+1,updated_at=clock_timestamp() WHERE id=$1',
       [reportId,assessment.standardScore,assessment.bonusScore,assessment.totalScore,assessment.grade])
+    originalBatches.add(String(original.batch_id))
     const after=await report(c,await loadReport(reportId),(await loadItems(reportId)).rows)
     await c.query('INSERT INTO fitness.report_revisions(id,report_id,actor_id,reason,before_report,after_report,source) VALUES($1,$2,$3,$4,$5,$6,$7)',
       [randomUUID(),reportId,actorId,`补测覆盖（${batchName}）`,JSON.stringify(before),JSON.stringify(after),'retest'])
+    // 草稿修订保留原快照，通过原因区分草稿和正式成绩的修订历史。
+    await c.query("UPDATE fitness.report_revisions SET report_id=$1,reason=$3||reason WHERE report_id=$2",
+      [reportId,row.id,`补测草稿修订（${batchName}）：`])
   }
   // 原报告已更新为新成绩：移除补测批次的临时报告（原始数据保留在覆盖记录的 after_report 中）。
   await c.query('DELETE FROM fitness.report_items WHERE report_id=ANY($1::uuid[])',[rows.map(r=>String(r.id))])
   await c.query('DELETE FROM fitness.fitness_reports WHERE batch_id=$1',[batchId])
+  await c.query('UPDATE fitness.result_batches SET version=version+1,updated_at=clock_timestamp() WHERE id=ANY($1::uuid[])',[[...originalBatches]])
+  return originalBatches
 }
 
 export async function getReportRevisions(c:SqlClient,id:string):Promise<ReportRevision[]>{

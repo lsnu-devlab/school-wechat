@@ -86,8 +86,13 @@ test('补测成绩发布后：成绩覆盖记录页可按项目筛选并展示�
   expect(retestPreview.rows.every((row: { errors: string[] }) => row.errors.length === 0)).toBe(true)
   const retestBatch = await call('admin', 'confirmImport', [retestPreview.token], school)
   expect(retestBatch.kind).toBe('retest')
-  const published = await call('admin', 'setPublished', [retestBatch.id, true, retestBatch.version], school)
-  expect(published.published).toBe(true)
+  await page.goto('/#results')
+  await page.locator('.t-tabs__nav').getByText('批次管理', { exact: true }).click()
+  const draftRow = page.locator('tr').filter({ hasText: '浏览器回归补测成绩' })
+  await expect(draftRow).toContainText('未发布')
+  await draftRow.getByRole('button', { name: '发布成绩', exact: true }).click()
+  await page.locator('.t-dialog:visible').getByRole('button', { name: '确认', exact: true }).click()
+  await expect(draftRow).toContainText('已发布')
 
   // 成绩覆盖记录（学校管理员）：前后值、操作人、原因、原成绩批次；服务端按项目筛选。
   await openSidebar(page, '成绩覆盖记录')
@@ -114,7 +119,7 @@ test('补测成绩发布后：成绩覆盖记录页可按项目筛选并展示�
 
   // 批次管理：补测批次带「补测」标签、不再显示撤回/发布按钮，只有覆盖提示。
   await page.goto('/#results')
-  await page.getByText('批次管理', { exact: true }).click()
+  await page.locator('.t-tabs__nav').getByText('批次管理', { exact: true }).click()
   const batchRow = page.locator('tr').filter({ hasText: '浏览器回归补测成绩' })
   await expect(batchRow).toContainText('补测')
   await expect(batchRow).toContainText('已覆盖原成绩')

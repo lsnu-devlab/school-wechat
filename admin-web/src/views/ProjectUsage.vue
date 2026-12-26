@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import ResourceError from '../components/ResourceError.vue'
 import { managementService } from '../services/management'
+import { campusFilter, setCampus } from '../composables/campus-filter'
 import { access } from '../services/auth'
 import { useResource } from '../composables/resource'
 import { CAMPUSES } from '../../../shared/campus'
@@ -18,7 +19,7 @@ const project = ref('all')
 // 学院账号只能看本院校区；学校管理员可筛选全部/海棠/苏稽。
 const collegeCampus = computed(() => access.value?.level === 'college' ? access.value.campus : null)
 const campusOptions = computed(() => collegeCampus.value ? [collegeCampus.value] : [...CAMPUSES])
-const campus = ref<string>(collegeCampus.value || 'all')
+const campus = computed(() => campusFilter.value || 'all')
 const page = ref(1)
 
 const { data, loading, error, refresh } = useResource(
@@ -31,6 +32,7 @@ const { data, loading, error, refresh } = useResource(
   empty,
 )
 onMounted(() => { void refresh() })
+watch(campus,()=>filterChanged())
 
 const rows = computed(() => data.value.rows.map(row => ({ ...row, rowKey: row.key || `${row.date}|${row.campus}|${row.project}` })))
 const pagination = computed(() => ({ current: data.value.page, pageSize: data.value.pageSize, total: data.value.total, showPageSize: false }))
@@ -66,7 +68,7 @@ const fullSummary = computed(() => data.value.summary)
         <t-option value="all" label="全部项目" />
         <t-option v-for="row in data.filters.projects" :key="row.code" :value="row.code" :label="row.name" />
       </t-select>
-      <t-select v-model="campus" placeholder="全部校区" style="min-width: 150px" :disabled="campusOptions.length === 1 && !!collegeCampus" @change="filterChanged">
+      <t-select  :value="campus" placeholder="全部校区" style="min-width: 150px" :disabled="campusOptions.length === 1 && !!collegeCampus" @change="setCampus">
         <t-option v-if="!collegeCampus" value="all" label="全部校区" />
         <t-option v-for="value in campusOptions" :key="value" :value="value" :label="value" />
       </t-select>

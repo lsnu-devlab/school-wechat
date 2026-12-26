@@ -93,6 +93,16 @@ test('签到页：查询结果展示所选项目及各自场地，异常登记�
     assert.ok(scanner.data.exceptions[0].createdText, '列表展示格式化后的登记时间')
     assert.equal(scanner.data.exceptionTotal, 1)
 
+    scanner.openException()
+    scanner.inputException({ detail: { value: '上一位学生的草稿' } })
+    scanner.next()
+    adminService.findCredential = async () => ({ ...baseBooking, id: 'b2' })
+    scanner.setData({ credential: '另一位学生' })
+    await scanner.lookup(false)
+    assert.equal(scanner.data.booking.id, 'b2')
+    assert.equal(scanner.data.exceptionOpen, false)
+    assert.equal(scanner.data.exceptionReason, '')
+
     // 正常签到后仍可查询异常；登记按钮文案与模板存在。
     const template = fs.readFileSync(path.resolve(__dirname, '../miniprogram/admin/pages/checkin/checkin.wxml'), 'utf8')
     assert.match(template, /booking\.items/)

@@ -32,6 +32,12 @@ function wechatIdentity():WechatIdentity|undefined {
   if(!process.env.WECHAT_APP_ID||identity.appId!==process.env.WECHAT_APP_ID)throw new BusinessError('FORBIDDEN','微信应用未获学校授权')
   return {appId:identity.appId,openId:identity.openId}
 }
+const PLATFORM_ENVELOPE_KEYS=['action','args','accessToken','impersonationId'] as const
+export function cloudEventRequest(payload:Record<string,unknown>):Record<string,unknown>{
+  const request:Record<string,unknown>={}
+  for(const key of PLATFORM_ENVELOPE_KEYS)if(payload[key]!==undefined)request[key]=payload[key]
+  return request
+}
 export async function invoke(group:string,event:unknown,_context:unknown) {
   const requestId=randomUUID(),started=Date.now()
   let success=false,code='UNFINISHED'
@@ -44,7 +50,8 @@ export async function invoke(group:string,event:unknown,_context:unknown) {
     const body=isHttp?JSON.parse(raw.isBase64Encoded?Buffer.from(String(raw.body),'base64').toString('utf8'):String(raw.body||'{}')):raw
     const payload=object(body)
     // userInfo 是 CloudBase 附加字段，但绝不用于权限决策。
-    const {userInfo:_platformUserInfo,...request}=payload
+    const {userInfo:_platformUserInfo,...incoming}=payload
+    const request=isHttp?incoming:cloudEventRequest(incoming)
     if(isHttp){
       const headers=raw.headers&&typeof raw.headers==='object'?raw.headers as Record<string,unknown>:{}
       const authorization=headers.authorization||headers.Authorization

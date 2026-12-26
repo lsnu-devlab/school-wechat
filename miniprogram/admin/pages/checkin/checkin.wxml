@@ -101,10 +101,14 @@
         </view>
       </view>
     </view>
-    <view class="admin-card" wx:if="{{exceptions.length}}">
+    <view class="admin-card" wx:if="{{exceptions.length || exceptionListError}}">
       <view class="admin-row">
         <view class="admin-title">异常记录</view>
         <text class="admin-caption">共 {{exceptionTotal}} 条</text>
+      </view>
+      <view wx:if="{{exceptionListError}}" class="exception-error">
+        {{exceptionListError}}
+        <t-button size="small" variant="text" bind:tap="retryExceptions">重试</t-button>
       </view>
       <view class="exception-item" wx:for="{{exceptions}}" wx:key="id">
         <view class="admin-row">
@@ -113,6 +117,10 @@
         </view>
         <view class="admin-caption">异常原因：{{item.reason}}</view>
         <view class="admin-caption">{{item.session.date}} {{item.session.title}} · 登记人 {{item.handledBy}}</view>
+      </view>
+      <view wx:if="{{exceptionTotal > 20}}" class="exception-actions">
+        <t-button size="small" variant="outline" disabled="{{exceptionLoading || exceptionPage <= 1}}" bind:tap="previousExceptions">上一页</t-button>
+        <t-button size="small" variant="outline" disabled="{{exceptionLoading || exceptionPage * 20 >= exceptionTotal}}" bind:tap="nextExceptions">下一页</t-button>
       </view>
     </view>
   </view>

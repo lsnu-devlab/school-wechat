@@ -234,7 +234,7 @@ test('签到后已签到数与签到率更新，且与预约名单筛选一致',
   const roundId=await round()
   const slotId=await slot(roundId,{items:[{itemCode:'vital',capacity:3},{itemCode:'sprint',capacity:2},{itemCode:'jump',capacity:1}]})
   const b1=ok(await create(as(s1),slotId,['vital','sprint']))
-  ok(await create(as(s2),slotId,['vital']))
+  const b2=ok(await create(as(s2),slotId,['vital']))
   // 把场次时间调到当前签到窗口内（不改项目配置）。
   await db.query("UPDATE fitness.sessions SET start_at=statement_timestamp()-interval '1 minute',end_at=statement_timestamp()+interval '1 hour',booking_deadline=statement_timestamp()-interval '2 hour',cancel_until=statement_timestamp()-interval '2 hour' WHERE id=$1",[slotId])
   const versionOf=async id=>ok(await as(admin)('admin','getBookingPage',{page:1,pageSize:20})).items.find(row=>row.id===id).version
@@ -243,6 +243,10 @@ test('签到后已签到数与签到率更新，且与预约名单筛选一致',
   // 重复签到不重复计数。
   const again=ok(await as(staff)('checkin','changeBooking',b1.id,'checkin',v1+1))
   assert.equal(again.status,'checked_in')
+  const otherCampus=await makeAdmin('checkin-other-campus',{staff:'海棠校区'})
+  failure(await as(otherCampus)('checkin','changeBooking',b1.id,'checkin',v1+1),'NOT_FOUND')
+  const overview=ok(await as(admin)('admin','getOverview'))
+  assert.deepEqual([overview.booked,overview.signed,overview.pending],[2,1,1])
   const usage=ok(await as(admin)('admin','getProjectUsage',{page:1,pageSize:20}))
   const vital=usage.rows.find(r=>r.project==='vital'),sprint=usage.rows.find(r=>r.project==='sprint'),jump=usage.rows.find(r=>r.project==='jump')
   assert.equal(vital.occupied,2); assert.equal(vital.checkedIn,1); assert.equal(vital.checkInRate,50)
@@ -261,6 +265,12 @@ test('签到后已签到数与签到率更新，且与预约名单筛选一致',
   failure(await as(college)('admin','getProjectUsage',{page:1,pageSize:20,campus:'海棠校区'}),'FORBIDDEN')
   const noPerm=await makeAdmin('ck-college-noperm',{college:'体育学院',permissions:['students.view']})
   failure(await as(noPerm)('admin','getProjectUsage',{page:1,pageSize:20}),'FORBIDDEN')
+  ok(await as(s2)('appointment','abandonBooking',b2.id,{requestId:randomUUID()}))
+  const released=ok(await as(admin)('admin','getProjectUsage',{page:1,pageSize:20}))
+  assert.deepEqual(released.summary,{quota:6,occupied:2,remaining:4,checkedIn:2,checkInRate:100})
+  const remaining=(await db.query("SELECT remaining,backfill_remaining FROM fitness.session_item_attendance WHERE session_id=$1 AND item_code='vital'",[slotId])).rows[0]
+  assert.equal(Number(remaining.backfill_remaining),1)
+  assert.equal(ok(await as(admin)('admin','getBookingPage',{page:1,pageSize:20,attendance:'signed'})).total,1)
 })
 
 test('签到异常登记：留记录不改签到状态、按校区限制、列表与处理人可查',async t=>{
