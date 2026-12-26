@@ -240,6 +240,13 @@
           },
           "bookingId": {
             "type": "string"
+          },
+          "activeBookings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveBookingBrief"
+            },
+            "description": "本人本轮有效预约摘要；供场次列表提示、二级选项目页禁用本轮已预约项目与时间重叠提示"
           }
         },
         "required": [
@@ -252,6 +259,64 @@
           "total",
           "booking",
           "bookingId"
+        ]
+      },
+      "ActiveBookingBrief": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slotId": {
+            "type": "string"
+          },
+          "roundId": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string"
+          },
+          "endAt": {
+            "type": "string"
+          },
+          "retest": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "slotId",
+          "roundId",
+          "date",
+          "time",
+          "startAt",
+          "endAt",
+          "retest",
+          "items"
         ]
       },
       "SimplePage": {
@@ -6130,7 +6195,7 @@
           },
           {
             "action": "getSlotBrowser",
-            "summary": "按日期浏览场次（学生端选场次用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）",
+            "summary": "按日期浏览场次（学生端第一章选时段用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）；返回 activeBookings 本轮有效预约摘要，供二级选项目页禁用已预约项目、时间重叠提示（#74 二级预约）",
             "role": "student",
             "args": [
               {

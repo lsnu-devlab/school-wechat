@@ -81,6 +81,7 @@
 | --- | --- | --- | --- |
 | 首页 | `pages/index/index` | Tab：首页 | 学生概览、下一次预约、最近成绩、业务入口 |
 | 预约场次 | `pages/sessions/sessions` | Tab：预约 | 日期、入场时段、地点、余量、开放/满额/暂停状态 |
+| 选择项目（二级预约） | `pages/booking-projects/booking-projects` | 预约场次 → 点预约/改到此场次 | 按场次选项目；已满/本轮已预约项目置灰；改约项目固定并提示受阻原因 |
 | 预约确认 | `pages/booking-confirm/booking-confirm` | 场次选择；预约详情 | 场次与身份核对；带 `bookingId` 时展示改约上下文 |
 | 我的预约 | `pages/bookings/bookings` | 首页、我的、预约场次 | 本人预约记录及状态列表 |
 | 预约详情／凭证 | `pages/booking-detail/booking-detail` | 我的预约 | 入场信息、状态、演示凭证、取消/改约/放弃入口位置 |

@@ -84,6 +84,7 @@ Component({
     },
     closeFullDialog() { if (!unloadedPages.has(this)) this.setData({ fullDialog: false }) },
     backToSessions() { if (!unloadedPages.has(this)) this.setData({ fullDialog: false }); wx.navigateBack({ delta: 1 }) },
+    myBookings() { wx.navigateTo({ url: routes.bookings }) },
     showBooking(booking: Booking) {
       if (unloadedPages.has(this)) return
       clearPendingRequest(['booking', this.data.id, this.data.bookingId])

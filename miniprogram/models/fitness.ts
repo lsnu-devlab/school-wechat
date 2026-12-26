@@ -47,6 +47,31 @@ export interface TestSlot {
   /** 项目场次返回本人（按性别）可预约的项目；旧整场场次没有此字段。 */
   items?: SlotItem[]
 }
+/** 场次页返回的本人本轮有效预约摘要（含项目名），供列表提示与二级页禁用已约项目。 */
+export interface ActiveBookingBrief {
+  id: string
+  slotId: string
+  roundId: string
+  date: string
+  time: string
+  startAt: string
+  endAt: string
+  retest: boolean
+  items: { code: string; name: string }[]
+}
+/** 场次列表（getSlotBrowser）返回结构；activeBookings 为 #74 二级预约交互新增。 */
+export interface SlotBrowserResult {
+  items: (TestSlot & { activeBookingId?: string })[]
+  total: number
+  page: number
+  pageSize: number
+  calendar: Pick<TestSlot, 'date' | 'status' | 'remaining'>[]
+  months: { first?: string; last?: string }
+  date: string
+  booking: Booking | null
+  bookingId: string
+  activeBookings?: ActiveBookingBrief[]
+}
 export interface Booking {
   id: string
   slotId: string

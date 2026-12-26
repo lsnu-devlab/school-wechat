@@ -4,6 +4,7 @@ export const routes = {
   messages: '/pages/messages/messages',
   home: '/pages/index/index',
   sessions: '/pages/sessions/sessions',
+  projects: '/pages/booking-projects/booking-projects',
   confirm: '/pages/booking-confirm/booking-confirm',
   bookings: '/pages/bookings/bookings',
   booking: '/pages/booking-detail/booking-detail',
@@ -28,4 +29,3 @@ export function navigate(url: string): void {
   if (tabs.indexOf(url) >= 0) wx.switchTab({ url })
   else wx.navigateTo({ url })
 }
-

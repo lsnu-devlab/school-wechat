@@ -1,5 +1,5 @@
 import type { BookingRecord, MutationResult, SessionRecord, StudentActor } from '../../shared/booking'
-import { checkInDeadline, studentCancellationLimit } from '../../shared/booking'
+import { checkInDeadline, studentCancellationLimit, timeRangesOverlap } from '../../shared/booking'
 import { bookingProjectName, findBookingProject, projectAppliesTo } from '../../shared/booking-projects'
 import type { AppointmentCommand } from '../../shared/contracts'
 import type { BookingStore, BookingTransaction, Issuer, SessionItemUsage } from './ports'
@@ -54,6 +54,19 @@ function own(booking: BookingRecord | null, actor: StudentActor): BookingRecord 
   return booking
 }
 const itemNames = (codes: string[]) => codes.map(bookingProjectName).join('、')
+/**
+ * 同一时段只允许一条有效预约：除了同一场次，两个不同场次的时间区间重叠也拒绝。
+ * 调用方传入同一口径的有效预约（普通预约只与普通预约比较，补测只与补测比较），
+ * 以保留「补测预约与原普通预约可共存」的既有规则。
+ */
+async function assertTimeSlotFree(tx: BookingTransaction, target: SessionRecord, others: BookingRecord[]) {
+  for (const other of others) {
+    if (other.sessionId === target.id) continue
+    const session = await tx.getSession(other.sessionId)
+    if (session && timeRangesOverlap(target.startAt, target.endAt, session.startAt, session.endAt))
+      throw new BusinessError('DUPLICATE_BOOKING', '该时段与已有预约时间重叠，请选择其他场次')
+  }
+}
 
 export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
   return {
@@ -112,6 +125,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
             const codes = command.input.itemCodes
             if (!codes || !codes.length) throw new BusinessError('INVALID_ARGUMENT', '请选择预约项目')
             if (active.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
+            await assertTimeSlotFree(tx, target, active.filter(b => !!b.retestReportId))
             const sex = await tx.studentSex(actor.studentId)
             if (sex !== 'male' && sex !== 'female') throw new BusinessError('INVALID_ARGUMENT', '学生档案缺少性别信息，请联系管理员')
             const offered = new Set(usage.map(item => item.itemCode))
@@ -151,6 +165,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
             }
             const conflicts = codes.filter(code => bookedCodes.has(code))
             if (conflicts.length) throw new BusinessError('DUPLICATE_BOOKING', `本轮已预约：${itemNames(conflicts)}`)
+            await assertTimeSlotFree(tx, target, normalActive)
             backfillAt = projectAvailable(target, now, codes, usage)
           }
           const issued = issuer.credential()
@@ -212,6 +227,7 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
                 if (missing.length) throw new BusinessError('SESSION_UNAVAILABLE', `目标场次未开放：${itemNames(missing)}，请选择其他场次`)
                 const others = (await tx.findActiveBookings(actor.studentId, target.roundId)).filter(b => b.id !== booking.id)
                 if (others.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有其他预约，请选择其他场次')
+                await assertTimeSlotFree(tx, target, others.filter(b => !b.retestReportId))
                 backfillAt = projectAvailable(target, now, itemCodes, usage)
               } else {
                 if (projectMode) throw new BusinessError('SESSION_UNAVAILABLE', '请选择整场预约的场次')

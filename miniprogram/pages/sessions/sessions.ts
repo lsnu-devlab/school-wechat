@@ -2,23 +2,30 @@ import {studentQueryService} from '../../services/student-query.service'
 import { routes, syncTabBar } from '../../utils/navigation'
 import { loadResource, invalidateResource } from '../../utils/resource'
 import { dateOptions, toDateKey, updateTime } from '../../utils/booking-view'
-import { buildSlotView } from '../../utils/booking-projects-view'
+import { buildSlotView, bookedCodesForRound } from '../../utils/booking-projects-view'
 
-import type { Booking, TestSlot } from '../../models/fitness'
+import type { ActiveBookingBrief, Booking, TestSlot } from '../../models/fitness'
 type SelectableSlot = TestSlot & { activeBookingId?: string }
-type ViewSlot = SelectableSlot & ReturnType<typeof buildSlotView>
+type ActiveBookingView = ActiveBookingBrief & { itemsText: string }
+type ViewSlot = SelectableSlot & ReturnType<typeof buildSlotView> & {
+  projectSummary: string
+  projectNamesText: string
+  bookedSummary: string
+  actionDisabled: boolean
+}
+type ContextSource = { activeBookings?: ActiveBookingView[]; booking?: Booking | null; bookingId?: string; retestReportId?: string }
+
 Component({
   data: { page:1,total:0,pageSize:20,month:'',calendarSlots:[] as Pick<TestSlot,'date'|'status'|'remaining'>[],calendarMonths:{} as {first?:string;last?:string},loading:true,loaded:false,error:'',refreshing:false,refreshError:'',updatedAt:'',slots:[] as SelectableSlot[],visibleSlots:[] as ViewSlot[],
-    selected:{} as Record<string,string[]>,
+    activeBookings:[] as ActiveBookingView[],
     dates:[] as ReturnType<typeof dateOptions>,calendarValue:0,date:'',period:'all',booking:null as Booking | null,bookingId:'',retestReportId:'' },
   methods: {
     onShow() {
       syncTabBar(this)
       const bookingId=getApp<IAppOption>().globalData.bookingToChange||''
       const retestReportId=getApp<IAppOption>().globalData.retestReportId||''
-      this.setData({bookingId,retestReportId,...((bookingId!==this.data.bookingId||retestReportId!==this.data.retestReportId)?{page:1,date:'',month:''}:{})})
+      this.setData({bookingId,retestReportId,...((bookingId!==this.data.bookingId||retestReportId!==this.data.retestReportId)?{page:1,date:'',month:'',activeBookings:[]}:{})})
       void this.refresh(true)
-      
     },
     onHide() { invalidateResource(this) },
     onUnload() { invalidateResource(this) },
@@ -31,34 +38,53 @@ Component({
       if (!changing || !booking || !booking.items || !booking.items.length) return null
       return booking.items.map(item => item.code)
     },
-    /** 只保留当前场次仍开放的项目选择，避免刷新后残留已失效的选中项。 */
-    pruneSelected(slots: SelectableSlot[], selected: Record<string,string[]>) {
-      const next: Record<string,string[]> = {}
-      for (const slot of slots) {
-        const offered = new Set((slot.items || []).map(item => item.code))
-        const codes = (selected[slot.id] || []).filter(code => offered.has(code))
-        if (codes.length) next[slot.id] = codes
-      }
-      return next
+    /**
+     * 给场次列表生成展示模型（此页不再内联选项目）：
+     * 项目场次只展示摘要与「预约 / 查看预约 / 改到此场次 / 不适用」入口；
+     * 改约受阻、本轮已预约、时间重叠等原因写在卡片上，点进二级页选项目。
+     */
+    decorateSlots(slots: SelectableSlot[], source: ContextSource = {}): ViewSlot[] {
+      const booking = source.booking === undefined ? this.data.booking : source.booking
+      const bookingId = source.bookingId === undefined ? this.data.bookingId : source.bookingId
+      const retestReportId = source.retestReportId === undefined ? this.data.retestReportId : source.retestReportId
+      const activeBookings = source.activeBookings || []
+      const changing = !!bookingId
+      const changeCodes = this.changeItemCodes({bookingId, booking})
+      const originalSlotId = changing && booking ? booking.slotId : undefined
+      return slots.map(slot => {
+        const bookedCodes = retestReportId ? [] : bookedCodesForRound(activeBookings, slot.roundId, changing && booking ? booking.id : '')
+        const view = buildSlotView(slot, { selected: [], changeCodes, originalSlotId, bookedCodes,
+          activeBookings, excludeBookingId: changing && booking ? booking.id : undefined,
+          retest: !!retestReportId, changing })
+        const items = slot.items || []
+        const bookedNames = items.filter(item => view.alreadyBookedCodes.includes(item.code)).map(item => item.name)
+        let projectSummary = ''
+        if (view.projectMode) {
+          projectSummary = `${items.length} 个项目`
+          if (view.existingBookingId) projectSummary += ' · 已预约'
+          else if (changing) projectSummary += ' · 原项目固定'
+          else projectSummary += ` · 可选 ${view.availableCount} 项`
+        }
+        return { ...slot, ...view,
+          projectSummary,
+          projectNamesText: items.map(item => item.name).join('、'),
+          bookedSummary: bookedNames.length ? `本轮已约：${bookedNames.join('、')}` : '',
+          actionDisabled: view.projectMode ? (view.existingBookingId ? false : !view.selectable) : false,
+        }
+      })
     },
-    /** 按当前日期/时段筛选，并按选中态与改约上下文生成视图。 */
-    buildVisible(slots: SelectableSlot[], date: string, period: string, selected: Record<string,string[]>, booking?: Booking | null, bookingId?: string) {
-      const currentBooking = booking === undefined ? this.data.booking : booking
-      const currentBookingId = bookingId === undefined ? this.data.bookingId : bookingId
-      const changeCodes = this.changeItemCodes({bookingId: currentBookingId, booking: currentBooking})
-      const originalSlotId = currentBookingId && currentBooking ? currentBooking.slotId : undefined
-      const visible = slots.filter(slot => slot.date === date && (period==='all' || (Number(slot.time.slice(0,2))<12?'am':'pm')===period))
-      this.setData({ visibleSlots: visible.map(slot => ({...slot, ...buildSlotView(slot, {selected: selected[slot.id] || [], changeCodes, originalSlotId})})) })
+    /** 按当前日期/时段筛选，并按改约上下文生成列表视图。 */
+    buildVisible(slots: SelectableSlot[], date: string, period: string) {
+      const visible = this.filter(slots, date, period)
+      this.setData({ visibleSlots: this.decorateSlots(visible, {activeBookings: this.data.activeBookings}) })
     },
     async refresh(quiet=false) {
       await loadResource(this,()=>studentQueryService.slotBrowser({date:this.data.date||undefined,month:this.data.month||undefined,page:this.data.page,period:this.data.period,bookingId:this.data.bookingId||undefined,retestReportId:this.data.retestReportId||undefined}),
         value=>this.setData(value),result=>{
           if(!result.bookingId)getApp<IAppOption>().globalData.bookingToChange=''
-          const selected=this.pruneSelected(result.items,this.data.selected)
-          const changeCodes=this.changeItemCodes({bookingId:result.bookingId,booking:result.booking})
-          const originalSlotId=result.bookingId&&result.booking?result.booking.slotId:undefined
-          const views=result.items.map(slot=>({...slot,...buildSlotView(slot,{selected:selected[slot.id]||[],changeCodes,originalSlotId})}))
-          return {loaded:true,slots:result.items,calendarSlots:result.calendar,calendarMonths:result.months,dates:dateOptions(result.calendar),date:result.date,month:result.date.slice(0,7),total:result.total,booking:result.booking,bookingId:result.bookingId,calendarValue:new Date(result.date+'T00:00:00').getTime(),updatedAt:updateTime(),visibleSlots:views,selected}
+          const activeBookings=(result.activeBookings||[]).map(booking=>({...booking,itemsText:booking.items.length?booking.items.map(item=>item.name).join('、'):'整场预约'}))
+          const views=this.decorateSlots(result.items,{activeBookings,booking:result.booking,bookingId:result.bookingId,retestReportId:this.data.retestReportId})
+          return {loaded:true,slots:result.items,calendarSlots:result.calendar,calendarMonths:result.months,dates:dateOptions(result.calendar),date:result.date,month:result.date.slice(0,7),total:result.total,booking:result.booking,bookingId:result.bookingId,calendarValue:new Date(result.date+'T00:00:00').getTime(),updatedAt:updateTime(),visibleSlots:views,activeBookings}
         },{silent:quiet===true && this.data.loaded && !this.data.error})
     },
     async changeMonth(event:WechatMiniprogram.CustomEvent<{month:string}>){this.setData({month:event.detail.month,date:'',page:1});await this.refresh(true)},
@@ -73,59 +99,28 @@ Component({
     async selectDate(event:{currentTarget:{dataset:{date:string}}}) {
       const date=event.currentTarget.dataset.date
       this.setData({page:1,date,month:date.slice(0,7),calendarValue:new Date(date+'T00:00:00').getTime()})
-      this.buildVisible(this.data.slots,date,this.data.period,this.data.selected)
+      this.buildVisible(this.data.slots,date,this.data.period)
       await this.refresh(true)
     },
     async selectPeriod(event:WechatMiniprogram.CustomEvent<{value:string}>) {
       const period=event.detail.value
       this.setData({page:1,period})
-      this.buildVisible(this.data.slots,this.data.date,period,this.data.selected)
+      this.buildVisible(this.data.slots,this.data.date,period)
       await this.refresh(true)
     },
-    /** 记录某个场次的选中项目；同一时间只保留一个场次的选中（一次提交针对同一场次）。 */
-    updateSelection(slotId:string,codes:string[]) {
-      const selected:Record<string,string[]>={}
-      if(codes.length)selected[slotId]=codes
-      this.setData({selected})
-      this.buildVisible(this.data.slots,this.data.date,this.data.period,selected)
-    },
-    /** 逐项勾选/取消；改约时项目固定，不允许增减。 */
-    onItemTap(event:WechatMiniprogram.TouchEvent) {
-      if(this.data.bookingId)return
-      const slotId=String(event.currentTarget.dataset.slot),code=String(event.currentTarget.dataset.code)
-      const slot=this.data.slots.find(row=>row.id===slotId)
-      if(!slot||slot.status!=='open'||(slot.activeBookingId&&!this.data.bookingId))return
-      const current=(this.data.selected[slotId]||[]).slice()
-      const index=current.indexOf(code)
-      if(index>=0)current.splice(index,1);else current.push(code)
-      this.updateSelection(slotId,current)
-    },
-    /** 一键全选/取消全选某一组（苏稽：室内/室外；海棠：本人全部项目）。 */
-    onGroupSelect(event:WechatMiniprogram.TouchEvent) {
-      if(this.data.bookingId)return
-      const slotId=String(event.currentTarget.dataset.slot),groupKey=String(event.currentTarget.dataset.group)
-      const slot=this.data.slots.find(row=>row.id===slotId)
-      if(!slot||slot.status!=='open'||(slot.activeBookingId&&!this.data.bookingId))return
-      const items=slot.items||[],groupItems=groupKey==='all'?items:items.filter(item=>item.category===groupKey)
-      const groupCodes=groupItems.map(item=>item.code)
-      const current=(this.data.selected[slotId]||[]).slice()
-      const allSelected=groupCodes.length>0&&groupCodes.every(code=>current.includes(code))
-      const next=allSelected?current.filter(code=>!groupCodes.includes(code)):[...new Set([...current,...groupCodes])]
-      this.updateSelection(slotId,next)
-    },
-    /** 项目场次的确认入口：带上所选项目进入确认页；改约时项目固定为原预约项目。 */
-    goConfirm(event:WechatMiniprogram.TouchEvent) {
+    /** 项目场次的入口：点击进入二级「选择项目」页；已在本场次预约时直接查看预约。 */
+    onProjectAction(event:WechatMiniprogram.TouchEvent) {
       const slotId=String(event.currentTarget.dataset.slot)
       const view=this.data.visibleSlots.find(row=>row.id===slotId)
       if(!view||!view.projectMode)return
       if(view.existingBookingId){wx.navigateTo({url:routes.booking+'?id='+encodeURIComponent(view.existingBookingId)});return}
-      if(!view.selectable||!view.selectedCount)return
-      const codes=(view.groups||[]).reduce<string[]>((all,group)=>all.concat(group.items.filter(item=>item.selected).map(item=>item.code)),[])
-      if(!codes.length)return
+      if(!view.selectable)return
+      // 补测与改约上下文互斥：补测模式绝不拼 bookingId，否则确认页会误走改约。
       const retest=this.data.retestReportId?'&retest=1&reportId='+encodeURIComponent(this.data.retestReportId):''
-      const booking=this.data.bookingId?'&bookingId='+encodeURIComponent(this.data.bookingId):''
-      wx.navigateTo({url:routes.confirm+'?id='+encodeURIComponent(slotId)+'&items='+encodeURIComponent(codes.join(','))+booking+retest})
+      const booking=!this.data.retestReportId&&this.data.bookingId?'&bookingId='+encodeURIComponent(this.data.bookingId):''
+      wx.navigateTo({url:routes.projects+'?id='+encodeURIComponent(slotId)+'&date='+encodeURIComponent(view.date)+booking+retest})
     },
+    /** 旧整场场次沿用原按钮：直接进入确认页（不经二级选项目页）。 */
     selectSlot(event:WechatMiniprogram.TouchEvent) {
       const id=String(event.currentTarget.dataset.id),slot=this.data.slots.find(row=>row.id===id)
       if(slot?.activeBookingId && !this.data.bookingId) {
@@ -138,10 +133,15 @@ Component({
       const booking=!this.data.retestReportId&&this.data.bookingId?'&bookingId='+encodeURIComponent(this.data.bookingId):''
       wx.navigateTo({url:routes.confirm+'?id='+encodeURIComponent(id)+booking+retest})
     },
+    /** 本轮有效预约摘要中点某一条，进入对应预约详情。 */
+    openBooking(event:WechatMiniprogram.TouchEvent) {
+      const id=String(event.currentTarget.dataset.id)
+      if(id)wx.navigateTo({url:routes.booking+'?id='+encodeURIComponent(id)})
+    },
     myBooking() { wx.navigateTo({url:this.data.booking?routes.booking+'?id='+encodeURIComponent(this.data.booking.id):routes.bookings}) },
     guide() { wx.navigateTo({url:routes.guide}) },
-    stopChange() { getApp<IAppOption>().globalData.bookingToChange='';this.setData({bookingId:'',booking:null,selected:{},page:1,date:'',month:''});void this.refresh(true) },
+    stopChange() { getApp<IAppOption>().globalData.bookingToChange='';this.setData({bookingId:'',booking:null,activeBookings:[],page:1,date:'',month:''});void this.refresh(true) },
     /** 退出补测模式：只清前端上下文，后端无需配合 */
-    stopRetest() { getApp<IAppOption>().globalData.retestReportId='';this.setData({retestReportId:'',page:1,date:'',month:''});void this.refresh(true) },
+    stopRetest() { getApp<IAppOption>().globalData.retestReportId='';this.setData({retestReportId:'',activeBookings:[],page:1,date:'',month:''});void this.refresh(true) },
   },
 })

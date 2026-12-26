@@ -4,13 +4,14 @@
 <view class="confirm-title">{{original ? '确认改约' : '确认预约'}}</view>
 <view class="confirm-sub">请核对以下信息，按预约时段与项目场地到场</view>
 <view class="card" wx:if="{{slot}}"><view class="label">入场时间</view><view class="confirm-date">{{slot.date}}</view><view class="confirm-time">{{slot.time}}</view><view class="muted">{{slot.location}}</view></view>
-<view class="card" wx:if="{{items.length}}"><view class="label">预约项目（{{items.length}} 项）</view><view class="confirm-item" wx:for="{{items}}" wx:key="code"><text class="confirm-item-name">{{item.name}}</text><text class="confirm-item-venue">{{item.venue}}</text></view></view>
+<view class="card" wx:if="{{items.length}}"><view class="label">{{original ? '原预约项目（' + items.length + ' 项）· 改约保持不变' : '预约项目（' + items.length + ' 项）'}}</view><view class="confirm-item" wx:for="{{items}}" wx:key="code"><text class="confirm-item-name">{{item.name}}</text><text class="confirm-item-venue">{{item.venue}}</text></view></view>
 <view wx:if="{{retest}}" class="notice">当前为补测预约，请核对场次信息后提交。</view>
 <view class="list" wx:if="{{student}}"><t-cell title="预约人" note="{{student.name}}" /><t-cell title="学号" note="{{student.studentNo}}" /><t-cell wx:if="{{!slot.backfill}}" title="签到截止" note="{{checkInDeadlineText}}" /><t-cell title="取消截止" note="{{cancelUntilText}}" /></view>
 <view wx:if="{{slot.backfill}}" class="notice">补位后，请在预约成功或场次开始中较晚的时间起 15 分钟内签到，最晚须在场次结束前签到。</view>
 <view wx:if="{{original}}" class="notice">原场次：{{original.date}} {{original.time}}。改约成功后原场次才会释放；原预约项目保持不变。</view>
 <view class="muted confirm-rules">{{items.length ? '请按所选项目各自的场地与时段到场测试，携带学生证并遵守现场秩序；任一项目满额时整单不成功。' : '预约以一次入场为单位，入场后按现场安排完成各项测试。请携带学生证，遵守现场秩序。'}}</view>
 <view wx:if="{{submitError}}" class="submit-error">{{submitError}}</view>
+<view wx:if="{{submitError}}" class="submit-error-actions"><t-button size="small" theme="primary" variant="outline" bind:tap="myBookings">查看我的预约</t-button><text class="submit-error-tip">若已有预约或项目已满，可去我的预约改约或取消后重约。</text></view>
 <view class="actions"><t-button block theme="primary" loading="{{submitting}}" disabled="{{submitting || !student || slot.status !== 'open'}}" bind:tap="submit">{{original ? '确认改约' : slot.backfill ? '确认补位' : '确认预约'}}</t-button></view>
 </page-state>
 <t-dialog visible="{{fullDialog}}" title="名额已满" content="{{fullDialogText}}" confirm-btn="返回选场次" cancel-btn="知道了" bind:confirm="backToSessions" bind:cancel="closeFullDialog" bind:close="closeFullDialog" />

@@ -51,7 +51,8 @@
 
 - **项目场次**：必须传 `itemCodes`；否则 `INVALID_ARGUMENT`。
   - 校验：目录存在、面向本性别、本场次已配置该项目（否则 `INVALID_ARGUMENT`）；`assertEligible` 继续校验学院/年级/校区（跨校区 `FORBIDDEN`）。
-  - 同一时段已有有效预约 → `DUPLICATE_BOOKING`；本轮已预约其中任一项目 → `DUPLICATE_BOOKING`（消息带项目名）。
+  - 同一场次已有有效预约 → `DUPLICATE_BOOKING`；本轮其他普通场次与目标场次时间重叠（`startAt < 其他端 endAt && 其他端 startAt < endAt`，首尾相接不算）→ `DUPLICATE_BOOKING`（消息「该时段与已有预约时间重叠，请选择其他场次」）；本轮已预约其中任一项目 → `DUPLICATE_BOOKING`（消息带项目名）。
+  - 时间重叠只与同一类预约比较：普通预约只与普通预约比较，补测预约只与补测预约比较；补测与原普通预约仍可共存。
   - 逐项目校验名额：常规截止前 `remaining`，截止后按补位 `backfill_remaining`。
   - **任一项目满额 → 整个事务失败**：`error.code = 'ITEM_FULL'`，`error.details = { itemCodes, itemNames }`，`message` 含项目名与「请预约下一场」；不写入任何预约或项目明细。
   - 全部通过后：同一事务插入 `bookings` 一行 + `booking_items` 多行 + 事件 + 幂等结果；名额在 `lockSessions` 串行化后复核，并发抢最后一个名额只成功一个。
@@ -69,13 +70,14 @@
 
 - 整单改约，**项目集合固定不变**，目标场次必须开放全部原项目且每个项目都有名额（常规 `remaining` / 截止后 `backfill_remaining`）。
 - 目标场次是旧整场、未开放某项目、某项目满额、同轮其他有效预约占用同一时段 → 分别返回 `SESSION_UNAVAILABLE` / `DUPLICATE_BOOKING` / `ITEM_FULL` 等错误，**原预约保持不变**。
+- 改约也做时间重叠校验：排除原预约自身后，目标场次与其他普通有效预约时间重叠 → `DUPLICATE_BOOKING`；原预约是旧整场时，不能改到按项目预约的场次（需取消后重新预约）。
 - 改约成功才更新 `session_id` 并重签凭证；原场次的项目名额随即释放。
 
 ## 4. 接口变化
 
 | 接口 | 变化 |
 | --- | --- |
-| `appointment/getSlot`、`getSlots`、`getSlotBrowser` | 项目场次的 `items[]` 返回**本人性别**可见项目：`code,name,category,venue,capacity,remaining`；`remaining` 为本人可见项目合计（截止后为补位余量合计）；旧整场仍无 `items` 字段。`getSlotBrowser.items[].activeBookingId`：项目场次仅当本时段已有有效预约时返回；旧整场沿用原同轮规则。日历摘要按本人性别可见项目计算。 |
+| `appointment/getSlot`、`getSlots`、`getSlotBrowser` | 项目场次的 `items[]` 返回**本人性别**可见项目：`code,name,category,venue,capacity,remaining`；`remaining` 为本人可见项目合计（截止后为补位余量合计）；旧整场仍无 `items` 字段。`getSlotBrowser.items[].activeBookingId`：项目场次仅当本时段已有有效预约时返回；旧整场沿用原同轮规则。日历摘要按本人性别可见项目计算。`getSlotBrowser.activeBookings[]`：本人本轮有效预约摘要 `{id,slotId,roundId,date,time,startAt,endAt,retest,items[{code,name}]}`，供场次列表提示、二级选项目页禁用本轮已预约项目与时间重叠提示。 |
 | `appointment/createBooking` | 新增 `itemCodes`；新错误码 `ITEM_FULL`（`details.itemCodes/itemNames`）；`IDEMPOTENCY_CONFLICT` 指纹包含 `itemCodes`。 |
 | `appointment/getBooking`、`getBookings`、`getBookingPage` | `Booking.items[]`：`{code,name,category?,venue}`；旧整场无此字段。 |
 | `admin/getSession`、`getSessions`、`getSessionPage`、`saveSession` | `AdminSession.items[]`：`{code,name,category,venue,capacity,occupied,remaining}`；`saveSession` 入参新增 `items: [{itemCode, capacity}]`。 |
@@ -101,20 +103,30 @@
 
 ### 6.1 场次页 `pages/sessions`
 
-- 项目场次卡片展示本人（按性别）项目：苏稽按「室内」「室外」两组，每组显示场地，带「全选室内 / 全选室外」；海棠不分组，一组「全部项目 · 北校区操场」，一键「全选」本人全部项目。
-- 支持：全选一组、只选一组、两组都选、逐项勾选/取消、只约单项。同一时间只保留一个场次的选中（换场次自动清空之前的选中）。
-- 「已选 N 项」+「去确认」（或补位时「确认补位」）→ 确认页 `?id=<slotId>&items=vital,sprint`（改约追加 `bookingId`）。
-- 已在本时段有有效预约的场次显示「查看预约」（`activeBookingId`），不能再次提交本时段。
-- 改约模式：项目固定为原预约项目（`Booking.items`），目标场次必须开放全部原项目；原场次与本轮其他不适用场次禁用。
+- 场次列表只负责一级「选时段」，**不再内联项目 chips**：项目场次卡片显示「N 个项目 · 可选 M 项」、项目名摘要、本轮已预约项目、受阻原因与一个入口按钮。
+- 本轮有效预约（`getSlotBrowser.activeBookings`）在列表顶部以「本轮已预约 N 个时段」摘要展示：日期时段 + 项目名，点击某条进入预约详情；没有摘要时回退旧单条 `booking` 提示。
+- 项目场次入口：正常→「预约」（补位→「补位」）、本场次已有预约→「查看预约」、改约→「改到此场次」/「不适用」；点击可预约的项目场次进入二级页 `pages/booking-projects?id=<slotId>&date=<date>`（改约追加 `bookingId`，补测追加 `retest=1&reportId=...`）。
+- 已约满/时间重叠/改约缺项目/名额不足/原场次/旧整场不适用等都在卡片上显示原因并禁用入口；不再等确认页提交后才报错。
 - 旧整场场次（无 `items`）完全保留原交互：点「预约」直接进确认页，仅传 `id`（+`bookingId`/补测参数）。
 
-### 6.2 确认页 `pages/booking-confirm`
+### 6.2 二级选项目页 `pages/booking-projects`
+
+- 一级场次卡点击「预约/改到此场次」进入；数据来自 `getSlotBrowser`（`date` + 原上下文），按场次 + 本人性别项目展示。
+- 项目分组：苏稽按「室内」「室外」两组，各自场地，带「全选室内 / 全选室外」；海棠不分组，一组「全部项目 · 北校区操场」，带「全选」。
+- 可勾选多项一次提交，也可只选单项。**已约满**项目置灰显示「已约满」且不可点；**本轮已预约**项目置灰显示「本轮已预约」且不可点；「全选」只选可选项目，不会带上已满/已预约项目。
+- 改约：原预约项目固定显示为选中态、不能增减；目标场次缺原项目（「目标场次未开放：50米跑」）、名额不足（「目标场次名额不足：…」）、原场次、时间重叠（「该时段与已预约的 09:00—10:00 时间重叠」）都会显示原因并禁用「确认改约」。
+- 时间重叠：与 `activeBookings` 中其他同轮有效预约时间重叠的场次显示原因并阻止选择（与后端同一口径）；补测只与补测预约比较，不被普通预约禁用项目/时段。
+- 底部「已选 N 项」+「去确认」（补位→「确认补位」；改约→「确认改约」）→ 确认页：普通 `?id=<slotId>&items=vital,sprint`；改约 `?id=<slotId>&bookingId=...`；补测追加 `retest=1&reportId=...`。
+- 本场次已有有效预约时只显示「查看预约」并进入详情；场次不存在/不可改约时显示错误态，可返回场次列表。
+
+### 6.3 确认页 `pages/booking-confirm`
 
 - 展示所选项目名称与各自场地；改约时展示原预约项目。
 - 提交新预约带 `itemCodes`；改约沿用原项目（不带 `itemCodes`）。
 - 后端 `ITEM_FULL` → 弹窗「以下项目名额已满：肺活量、50米跑。请预约下一场。」（`error.details.itemNames`），不产生部分预约；可返回选场次重选。
+- `DUPLICATE_BOOKING`（同项目/时间重叠）等错误显示后端文案，并提供「查看我的预约」入口；改约时项目标题注明「改约保持不变」。
 
-### 6.3 详情 / 列表 / 消息
+### 6.4 详情 / 列表 / 消息
 
 - 预约详情、预约凭证下方展示「预约项目」卡片（项目 + 场地）；我的预约卡片展示「预约项目：肺活量（文体中心一楼）、50米跑（田径场）」。
 - 学校消息正文带预约项目与场地（见上）。
@@ -140,11 +152,13 @@
   - 多项目一单占各自名额、取消按项目释放、详情/列表/消息带项目与场地；
   - 任一项目满额整单失败（`ITEM_FULL` details），不产生部分预约，改选单项成功；
   - 同轮不同场次可约不同项目；同项目、同时段重复被拒；幂等重放与改内容冲突；
+  - 同一时段按时间区间判重：跨场次重叠、改约重叠被拒，首尾相接可约；`getSlotBrowser.activeBookings` 返回本轮有效预约摘要（含项目、时间、补测标记）；
   - 异性/未知/未开放项目与跨校区场次被拒；
   - 旧整场兼容（无 items、每轮唯一、与项目预约互不混用）；
   - 管理员保存项目名额（总容量求和、占用校验、旧场次保护）；
   - 改约失败保留原预约、改约成功释放原场次名额；
   - 8 个学生并发抢最后 1 个项目名额只成功 1 次（与多项目整单原子）；
   - 超时未签到后项目名额转入补位。
-- `tests/project-booking-pages.cjs`：小程序场次页分组/全选/单项/多选、确认页 items 提交与 `ITEM_FULL` 弹窗、详情与列表项目展示。
-- 既有测试：`npm test`（cloudfunctions）111 通过 / 1 个既有时区相关失败（`miniprogram-sql-flow`，改动前基线同样失败）；前端 `node scripts/check.cjs` 全绿；`admin-web npm run check` 通过。
+- `tests/project-booking-pages.cjs`：视图工具的分组/全选/已满与已预约禁用/改约原因/时间重叠；场次页摘要与二级页入口（含补测、改约、旧整场）；二级选项目页的勾选/禁用/全选排除/改约固定/补测/错误态；确认页 items 提交、`ITEM_FULL` 弹窗、重复/时间重叠错误引导、详情与列表项目展示。
+- `cloudfunctions/tests/retest.test.cjs` 新增：补测预约之间也按时间区间重叠判重（跨补测场次重叠拒绝、相邻可约），普通预约不按时间/项目阻挡补测；`getSlotBrowser.activeBookings` 同时含普通与补测并带 `retest` 标记。
+- 本次验证：`node scripts/check.cjs`（TypeScript + 页面路由 + 聚合回归）全绿；`node tests/project-booking-pages.cjs` 13/13；`node scripts/ci-extra-tests.cjs` 退出 0；OpenAPI `validate_spec.py` 16/16；`cloudfunctions` 全量 146 项中 145 通过、1 项因本机沙箱 `spawnSync` EPERM 失败（`appointment.test.cjs` 的独立产物加载用例，未改该用例）；未部署云端。

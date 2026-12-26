@@ -384,3 +384,36 @@ test('补测成绩导入→发布覆盖原成绩：总分重算、修订历史�
   assert(previewMissing.rows[0].errors.some(error=>error.includes('原成绩')))
   assert.equal(previewMissing.invalid,1)
 })
+
+test('补测预约同一时段按时间区间判重：跨补测场次重叠拒绝、相邻可约；普通预约不阻挡补测',async t=>{
+  const {db,as,makeStudent,makeAdmin,round}=await setup(t)
+  const admin=await makeAdmin('rt-overlap-admin'),api=as(admin),roundId=await round(),day=shanghaiDay(3)
+  const a=await makeStudent('rt-overlap-a',{name:'甲同学',studentNo:'2026900001'})
+  await makeStudent('rt-overlap-b',{name:'乙同学',studentNo:'2026900002'})
+  await makeStudent('rt-overlap-c',{name:'丙同学',studentNo:'2026900003'})
+  const batch=await publishOriginal(api,roundId,shanghaiDay(-2))
+  const reportId=await reportIdOf(db,'2026900001',batch.id)
+  const mk=extra=>api('admin','saveSession',[sessionInput(roundId,day,{title:'补测时段',isRetest:true,items:[{itemCode:'vital',capacity:3},{itemCode:'sprint',capacity:3}],...extra})])
+  const first=ok(await mk({startTime:'09:00',endTime:'10:00'}))
+  const overlap=ok(await mk({startTime:'09:30',endTime:'10:30'}))
+  const adjacent=ok(await mk({startTime:'10:00',endTime:'11:00'}))
+  const normal=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'普通时段',startTime:'09:00',endTime:'10:00',items:[{itemCode:'vital',capacity:3}]})]))
+  // 先约普通场次（同时间、同项目），补测预约仍可与之共存。
+  const sa=as(a)
+  const normalBooking=ok(await book(sa,normal.id,['vital']))
+  const firstBooking=ok(await book(sa,first.id,['vital'],reportId))
+  assert.equal(firstBooking.retest,true)
+  // 补测之间的时间重叠拒绝，不产生占用。
+  const conflict=failure(await book(sa,overlap.id,['sprint'],reportId),'DUPLICATE_BOOKING')
+  assert.match(conflict.message,/时间重叠/)
+  // 相邻（首尾相接）补测场次可约；补测不限次数、同项目可再次预约。
+  const adjacentBooking=ok(await book(sa,adjacent.id,['sprint'],reportId))
+  assert.equal(adjacentBooking.retest,true)
+  // 场次页返回的 activeBookings 同时含普通与补测有效预约，并用 retest 区分。
+  const browser=ok(await sa('appointment','getSlotBrowser',[{date:day,page:1,pageSize:20,retestReportId:reportId}]))
+  assert.equal(browser.items.every(row=>row.isRetest),true)
+  assert.equal(browser.activeBookings.length,3)
+  assert.equal(browser.activeBookings.find(row=>row.id===normalBooking.id).retest,false)
+  assert.equal(browser.activeBookings.find(row=>row.id===firstBooking.id).retest,true)
+  assert.equal(browser.activeBookings.find(row=>row.id===adjacentBooking.id).retest,true)
+})

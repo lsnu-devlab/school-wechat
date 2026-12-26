@@ -193,6 +193,37 @@ test('同轮不同场次可预约不同项目；同项目或同一时段重复�
   failure(await as(student)('appointment','createBooking',{slotId:third,itemCodes:['reach'],requestId}),'IDEMPOTENCY_CONFLICT')
 })
 
+test('同一时段按时间区间判重：跨场次重叠拒绝、相邻可约、改约同样校验；场次页返回本轮有效预约摘要',async t=>{
+  const {db,makeUser,as,round,slot}=await setup(t)
+  const student=await makeUser('time-overlap-a',{sex:'male'}),other=await makeUser('time-overlap-b',{sex:'male'})
+  const roundId=await round(),day=shanghaiDay(2),base=Date.parse(day+'T08:00:00+08:00')
+  const first=await slot(roundId,{items:items(3),start:base})                   // 08:00—09:00
+  const overlap=await slot(roundId,{items:items(3),start:base+30*minute})      // 08:30—09:30
+  const adjacent=await slot(roundId,{items:items(3),start:base+60*minute})     // 09:00—10:00（首尾相接不算重叠）
+  const late=await slot(roundId,{items:items(3),start:base+120*minute})        // 10:00—11:00
+  const a=ok(await create(as(student),first,['vital']))
+  const conflict=failure(await create(as(student),overlap,['sprint']),'DUPLICATE_BOOKING')
+  assert.match(conflict.message,/时间重叠/)
+  const b=ok(await create(as(student),adjacent,['sprint']))
+  // 场次页：本轮有效预约摘要同时包含 id、场次、时间、项目与补测标记，供二级页禁用「本轮已预约」。
+  const browser=ok(await as(student)('appointment','getSlotBrowser',{date:day,page:1,pageSize:20}))
+  assert.deepEqual(browser.activeBookings.map(row=>row.id).sort(),[a.id,b.id].sort())
+  const summary=browser.activeBookings.find(row=>row.id===a.id)
+  assert.equal(summary.slotId,first);assert.equal(summary.roundId,roundId);assert.equal(summary.date,day)
+  assert.equal(summary.time,'08:00—09:00');assert.equal(summary.retest,false)
+  assert.deepEqual(summary.items.map(item=>item.code),['vital'])
+  assert.equal(new Date(summary.startAt).getTime(),base);assert.equal(new Date(summary.endAt).getTime(),base+60*minute)
+  // 改约：目标时段与本人另一条有效预约重叠时拒绝，原预约保持不变；改到相邻时段则成功。
+  const otherFirst=ok(await create(as(other),first,['jump']))
+  const otherLate=ok(await create(as(other),late,['sprint']))
+  failure(await as(other)('appointment','rescheduleBooking',{bookingId:otherLate.id,slotId:overlap,requestId:randomUUID()}),'DUPLICATE_BOOKING')
+  assert.equal(ok(await as(other)('appointment','getBooking',otherLate.id)).slotId,late)
+  const moved=ok(await as(other)('appointment','rescheduleBooking',{bookingId:otherLate.id,slotId:adjacent,requestId:randomUUID()}))
+  assert.equal(moved.slotId,adjacent)
+  assert.equal(moved.id,otherLate.id)
+  assert.equal(ok(await as(other)('appointment','getBooking',otherFirst.id)).slotId,first)
+})
+
 test('伪造异性项目、未知项目、未开放项目与跨校区场次被拒绝',async t=>{
   const {db,makeUser,as,round,slot}=await setup(t)
   const male=await makeUser('forge-male',{sex:'male',campus:'苏稽校区'})

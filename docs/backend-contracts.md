@@ -81,9 +81,10 @@ linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；�
 
 - 项目目录为独立字典（10 项，含性别适用、室内/室外类别、成绩码映射），不直接复用 `scoreItems`；场地按「校区 + 项目类别」：苏稽 indoor=文体中心一楼 / outdoor=田径场，海棠统一北校区操场。
 - 场次配置了 `session_items` 就是项目场次：`getSlot` / `getSlots` / `getSlotBrowser` 返回 `items[]`（按本人性别过滤，含 `venue`、`remaining`）；`remaining` 为本人可见项目余量合计。旧整场场次没有 `items` 字段。
-- `createBooking` 新增可选 `itemCodes`（1—10 项，不重复）；项目场次必填，旧整场不得传。任一项目满额返回 `ITEM_FULL`，`error.details = { itemCodes, itemNames }`，整单失败不产生部分预约；同轮同项目重复、同一时段重复返回 `DUPLICATE_BOOKING`。
-- 同一学生同一轮可有多条有效预约（不同场次、不同项目）；同一时段唯一由 `bookings_active_student_session_uq` 保证；同一轮同一项目唯一在事务内按学生锁校验。旧整场场次仍按每轮一条有效预约。
-- 改约整单进行且项目集合固定：目标场次未开放原项目、项目满额或同时段冲突都会失败并保留原预约。
+- `createBooking` 新增可选 `itemCodes`（1—10 项，不重复）；项目场次必填，旧整场不得传。任一项目满额返回 `ITEM_FULL`，`error.details = { itemCodes, itemNames }`，整单失败不产生部分预约；同轮同项目重复、同一场次重复、或与同轮其他有效预约时间区间重叠（首尾相接不算）返回 `DUPLICATE_BOOKING`（时间重叠消息为「该时段与已有预约时间重叠，请选择其他场次」）。普通预约只与普通预约比较、补测只与补测比较，补测与原普通预约仍可共存。
+- 同一学生同一轮可有多条有效预约（不同场次、不同项目）；同一场次唯一由 `bookings_active_student_session_uq` 保证，跨场次时间重叠由事务内 `getSession(startAt/endAt)` 校验；同一轮同一项目唯一在事务内按学生锁校验。旧整场场次仍按每轮一条有效预约。
+- 改约整单进行且项目集合固定：目标场次未开放原项目、项目满额或同时段冲突（含目标时间与本人其他有效预约重叠，排除自身）都会失败并保留原预约；旧整场原预约不能改到项目场次。
+- `getSlotBrowser` 新增 `activeBookings[{id,slotId,roundId,date,time,startAt,endAt,retest,items[{code,name}]}]`：本人本轮有效预约摘要（普通与补测都含、带 `retest` 标记），供场次列表提示、二级选项目页禁用已预约项目与时间重叠提示。`items[].activeBookingId` 语义不变：项目场次仅本时段已有有效预约时返回。
 - `saveSession` 新增 `items[{itemCode, capacity}]`：有 items 时 `capacity` 由服务端按之和写回；名额不能低于已占用、不能取消有占用的项目；已有整场预约的场次不能改为项目预约（`CONFLICT`）。`items` 为空/不传是旧整场。
 - `Booking` / `AdminBooking` 增加 `items[]`（项目 + 各自场地）；`AdminSession` 增加 `items[]`（容量/占用/余量）；学校消息正文带预约项目与场地。
 - 迁移 `0025_project_booking.sql` 先于函数发布；本次未部署云端。

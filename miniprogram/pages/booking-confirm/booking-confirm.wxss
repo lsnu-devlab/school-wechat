@@ -4,6 +4,8 @@
 /* 文字排版：确认页标题、日期时段与规则说明完整展示。 */
 .confirm-title, .confirm-date, .confirm-time { line-height: 1.35; overflow-wrap: break-word; word-break: break-word; font-variant-numeric: tabular-nums; }
 .confirm-sub, .confirm-rules, .submit-error { line-height: 1.6; overflow-wrap: break-word; word-break: break-word; }
+.submit-error-actions { margin-top: 16rpx; display: flex; align-items: center; gap: 14rpx; flex-wrap: wrap; }
+.submit-error-tip { font-size: 24rpx; color: #7b8696; line-height: 1.5; flex: 1; min-width: 240rpx; }
 .confirm-item { display: flex; justify-content: space-between; align-items: baseline; gap: 16rpx; padding: 14rpx 0; border-bottom: 1rpx solid #eef2f3; font-size: 28rpx; }
 .confirm-item:last-child { border-bottom: 0; }
 .confirm-item-name { font-weight: 500; color: #203b36; }

@@ -1,0 +1,10 @@
+{
+  "navigationBarTitleText": "选择项目",
+  "usingComponents": {
+    "page-state": "/components/page-state/page-state",
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-icon": "tdesign-miniprogram/icon/icon",
+    "impersonation-banner": "/components/impersonation-banner/impersonation-banner"
+  },
+  "enablePullDownRefresh": true
+}

@@ -198,7 +198,7 @@ add("appointment", "getSlots", "可预约场次列表（只返回未结束的）
     [], {"type": "array", "items": R("TestSlot")}, "student", [])
 add("appointment", "getSlot", "单个场次详情",
     [S(format="uuid")], R("TestSlot"), "student", ["<slotId>"])
-add("appointment", "getSlotBrowser", "按日期浏览场次（学生端选场次用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）",
+add("appointment", "getSlotBrowser", "按日期浏览场次（学生端第一章选时段用）；不传 retestReportId 只看到普通场次，传 retestReportId 只看到原成绩所在轮次的补测场次（#76）；返回 activeBookings 本轮有效预约摘要，供二级选项目页禁用已预约项目、时间重叠提示（#74 二级预约）",
     [R("SlotBrowserQuery")], R("SlotBrowserResult"), "student",
     [{"date": "2026-05-30", "page": 1, "pageSize": 20}])
 add("appointment", "getBookings", "我的预约（status=active 只看有效）",
@@ -459,7 +459,14 @@ def schemas():
             "date": S(format="date"), "page": int_value, "pageSize": int_value, "total": int_value,
             "booking": {"anyOf": [R("Booking"), S("null")]},
             "bookingId": S(),
+            "activeBookings": S("array", items=R("ActiveBookingBrief"),
+                                description="本人本轮有效预约摘要；供场次列表提示、二级选项目页禁用本轮已预约项目与时间重叠提示"),
         }, "items", "calendar", "months", "date", "page", "pageSize", "total", "booking", "bookingId"),
+        "ActiveBookingBrief": fields({
+            "id": string, "slotId": string, "roundId": string, "date": string, "time": string,
+            "startAt": string, "endAt": string, "retest": {"type": "boolean"},
+            "items": S("array", items=fields({"code": string, "name": string}, "code", "name")),
+        }, "id", "slotId", "roundId", "date", "time", "startAt", "endAt", "retest", "items"),
         "SimplePage": {
             "type": "object", "required": ["items", "total"],
             "properties": {"items": {"type": "array", "items": {}},
