@@ -324,7 +324,8 @@ test('预约分页在数据库限制读取量，学生信息批量装配且筛�
  const first=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20}],admin.accessToken))
  assert.equal(first.total,25);assert.equal(first.items.length,20)
  assert.equal(queries.filter(sql=>sql.startsWith('SELECT * FROM fitness.students')).length,1)
- assert(queries.some(sql=>/LIMIT \$\d+ OFFSET \$\d+/.test(sql)&&sql.includes('b.item_code')))
+ // 筛选在数据库分页前生效：列表查询带 LIMIT/OFFSET（参数随筛选动态顺延，计数与分页共用同一 WHERE）。
+ assert(queries.some(sql=>/LIMIT \$\d+ OFFSET \$\d+/.test(sql)))
  const next=ok(await f.api('admin','getBookingPage',[{page:2,pageSize:20}],admin.accessToken))
  assert.equal(next.items.length,5);assert(next.items.every(row=>!first.items.some(old=>old.id===row.id)))
  const filtered=ok(await f.api('admin','getBookingPage',[{page:1,pageSize:20,search:'900024',attendance:'pending'}],admin.accessToken))

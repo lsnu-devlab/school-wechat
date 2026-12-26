@@ -108,6 +108,7 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
               if(!scopeCollege)administrator(actor)
               return {success:true,data:await pages.projectUsage(args[0],scopeCollege)}
             }
+            // 学院账号不得经现场签到组绕过学院/校区边界（develop #80）。
             if(group==='checkin'&&actor.access?.level==='college')throw new BusinessError('FORBIDDEN','学院账号不能使用现场签到接口')
             if(group==='checkin'&&!['findCredential','changeBooking','getSessions','getBookingPage'].includes(action))bad('未知签到操作')
             data=await admin.dispatch(actor,action,args)
@@ -119,8 +120,10 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
             if(['getSlots','getSlot'].includes(action)){
               const id=action==='getSlot'?uuid(args[0]):null
               data=await read(pool,async c=>{
+                const sexRow=(await c.query('SELECT sex FROM fitness.students WHERE id=$1',[person])).rows[0]
+                const sex=sexRow&&(sexRow.sex==='male'||sexRow.sex==='female')?sexRow.sex as 'male'|'female':null
                 const rows=(await c.query(sessionSelect+(id?' WHERE s.id=$1 AND '+sessionEligibility('$2'):" WHERE s.end_at >= (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai') AND "+sessionEligibility('$1')+' ORDER BY s.start_at'),id?[id,person]:[person])).rows
-                const now=await dbNow(c),result=rows.map(x=>slot(x,now))
+                const now=await dbNow(c),result=rows.map(x=>slot(x,now,sex))
                 if(id&&!result.length)throw new BusinessError('NOT_FOUND','场次不存在')
                 return id?result[0]:result
               })
@@ -157,7 +160,8 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
               // 从核心结果的快照映射，重放旧 requestId 不会被当前预约状态改写。
               data=await read(pool,async c=>{
                 const s=(await c.query(sessionSelect+' WHERE s.id=$1',[result.booking.sessionId])).rows[0],b=result.booking
-                const dto=booking({...s,id:b.id,status:b.status,session_id:b.sessionId,credential_ciphertext:null,backfill_at:b.backfillAt,cancel_reason:b.cancelReason},
+                const items=(await c.query("SELECT bi.item_code AS code,bp.name,bp.category FROM fitness.booking_items bi JOIN fitness.booking_projects bp ON bp.code=bi.item_code WHERE bi.booking_id=$1 ORDER BY bp.sort_order",[b.id])).rows
+                const dto=booking({...s,id:b.id,status:b.status,session_id:b.sessionId,credential_ciphertext:null,backfill_at:b.backfillAt,cancel_reason:b.cancelReason,booking_items:items},
                   b.updatedAt,crypto.open)
                 dto.credential=b.status==='reserved'?(result.credential||''):''
                 return dto

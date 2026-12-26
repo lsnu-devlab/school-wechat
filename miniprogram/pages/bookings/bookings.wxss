@@ -7,3 +7,6 @@
 .footer-hint { font-size: 24rpx; color: #71818a; }
 .cancel-reason { padding: 16rpx 28rpx 0; font-size: 24rpx; color: #b26a3d; }
 
+
+.appointment-items { padding: 0 28rpx 24rpx; display: flex; flex-direction: column; gap: 8rpx; font-size: 25rpx; color: #4f6b63; line-height: 1.6; }
+.appointment-items-label { font-size: 23rpx; color: #8a9a94; }

@@ -170,7 +170,8 @@ exports.run = async () => {
     page: 1,
     pageSize: 20,
   })
-  assert.equal(vital.total, 5)
+  // #74 合入后预约项目目录为 10 项（含身高/体重），样例按 i % 10 轮转：session-1 中项目为 vital 且非整场的记录为 4 条。
+  assert.equal(vital.total, 4)
   assert(
     vital.items.every(
       (item) => item.itemCode === 'vital' && item.itemName === '肺活量',

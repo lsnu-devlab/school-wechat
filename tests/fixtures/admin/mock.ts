@@ -90,7 +90,7 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
       status: signed ? 'checked_in' : 'reserved',
       version: 1,
       checkedInAt: signed ? today + 'T09:00:00' : undefined,
-      ...(project ? { itemCode: project.id, itemName: project.name } : {}),
+      ...(project ? { itemCode: project.code, itemName: project.name } : {}),
     }
   })
   function sampleRecord(student: AdminStudent): ResultRecord {
@@ -303,8 +303,10 @@ export function createAdminMock(now: () => number = Date.now): AdminService {
       }
       if (timestamp(clean.date + 'T' + clean.endTime) <= now())
         fail('不能新建已经结束的场次')
+      const { items: inputItems, ...rest } = clean
       const session: AdminSession = {
-        ...clean,
+        ...rest,
+        ...(inputItems && inputItems.length ? { items: inputItems.map(row => ({ code: row.itemCode, name: row.itemCode, category: 'indoor' as const, venue: '', capacity: row.capacity, occupied: 0, remaining: row.capacity })) } : {}),
         id: 'session-' + ++sequence,
         version: 1,
         booked: 0,

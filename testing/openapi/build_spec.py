@@ -102,7 +102,7 @@ add("admin", "getSessionPage", "分页查场次（可按状态/日期/关键词�
 add("admin", "getBookings", "预约记录列表（可按场次过滤）",
     [S(format="uuid", description="场次 id（可选）")],
     {"type": "array", "items": R("AdminBooking")}, "admin", [])
-add("admin", "getBookingPage", "分页查预约（可按场次/项目/关键词/到场状态）",
+add("admin", "getBookingPage", "分页查预约（可按场次/关键词/到场状态/项目；学院账号固定本院本校区且不返回预约码；学校账号可按校区筛选）",
     [R("BookingPageQuery")], R("BookingPage"), "admin",
     [{"page": 1, "pageSize": 10}])
 add("admin", "getStudents", "全部学生",
@@ -346,6 +346,25 @@ def schemas():
                            "expiresAt": {"type": "integer"}},
         },
         # ── 场次 ──
+        "SessionItemInput": {
+            "type": "object", "required": ["itemCode", "capacity"],
+            "properties": {
+                "itemCode": {"enum": ["height", "weight", "vital", "jump", "reach",
+                                      "situp", "pullup", "sprint", "run800", "run1000"]},
+                "capacity": {"type": "integer", "minimum": 1, "maximum": 1000,
+                             "description": "该项目的独立名额；各项目合计不超过 1000"},
+            },
+        },
+        "AdminSessionItem": {
+            "type": "object", "required": ["code", "name", "category", "venue", "capacity", "occupied", "remaining"],
+            "properties": {
+                "code": string, "name": string,
+                "category": {"enum": ["indoor", "outdoor"]},
+                "venue": string,
+                "capacity": {"type": "integer"}, "occupied": {"type": "integer"},
+                "remaining": {"type": "integer"},
+            },
+        },
         "SessionInput": {
             "type": "object", "required": ["title", "date", "startTime", "endTime",
                                            "location", "capacity", "state"],
@@ -355,6 +374,8 @@ def schemas():
                 "capacity": {"type": "integer"},
                 "state": {"enum": ["open", "paused", "closed"]},
                 "cancelUntil": string, "bookingDeadline": string, "checkInDeadline": string,
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/SessionItemInput"},
+                          "description": "场次项目名额；不传或空数组表示旧整场场次"},
             },
         },
         "AdminSession": {
@@ -363,6 +384,8 @@ def schemas():
                 "id": string, "version": {"type": "integer"},
                 "booked": {"type": "integer"}, "checkedIn": {"type": "integer"},
                 "entered": {"type": "integer"}, "completed": {"type": "integer"},
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/AdminSessionItem"},
+                          "description": "已配置项目名额时的各项目容量与占用（只读视图）"},
             },
         },
         "SessionPageQuery": {
@@ -376,6 +399,14 @@ def schemas():
                            "total": {"type": "integer"}},
         },
         # ── 预约 ──
+        "BookingItem": {
+            "type": "object", "required": ["code", "name", "venue"],
+            "properties": {
+                "code": string, "name": string,
+                "category": {"enum": ["indoor", "outdoor"]},
+                "venue": string,
+            },
+        },
         "AdminBooking": {
             "type": "object", "required": ["id", "sessionId", "student", "status"],
             "properties": {
@@ -383,14 +414,20 @@ def schemas():
                 "student": {"$ref": "#/components/schemas/AdminStudent"},
                 "credential": string, "status": string,
                 "version": {"type": "integer"}, "checkedInAt": string,
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/BookingItem"}},
                 "itemCode": string, "itemName": string,
             },
         },
         "BookingPageQuery": {
             "allOf": [{"$ref": "#/components/schemas/PageQuery"}],
             "properties": {"sessionId": string,
-                           "itemCode": {"enum": ["all", "whole", "vital", "sprint", "reach", "jump", "pullup", "situp", "run800", "run1000"]},
-                           "attendance": {"enum": ["all", "pending", "signed"]}},
+                           "attendance": {"enum": ["all", "pending", "signed"]},
+                           "itemCode": {"type": "string",
+                                        "description": "项目编码（如 vital）、whole=仅旧整场预约、all=全部"},
+                           "college": {"type": "string",
+                                       "description": "仅学院账号：传别的学院会被拒绝并记审计"},
+                           "campus": {"type": "string",
+                                      "description": "学校账号按校区筛选（苏稽校区/海棠校区）；学院/签到员范围由账号固定"}},
         },
         "BookingPage": {
             "type": "object", "required": ["items", "total"],
@@ -421,6 +458,15 @@ def schemas():
                 "page": {"type": "integer"}, "pageSize": {"type": "integer"},
             },
         },
+        "SlotItem": {
+            "type": "object", "required": ["code", "name", "category", "venue", "capacity", "remaining"],
+            "properties": {
+                "code": string, "name": string,
+                "category": {"enum": ["indoor", "outdoor"]},
+                "venue": string, "capacity": {"type": "integer"},
+                "remaining": {"type": "integer"},
+            },
+        },
         "TestSlot": {
             "type": "object", "required": ["id", "date", "time", "remaining", "status"],
             "properties": {
@@ -430,6 +476,8 @@ def schemas():
                 "remaining": {"type": "integer"}, "capacity": {"type": "integer"},
                 "status": {"enum": ["open", "full", "closed", "paused"]},
                 "statusText": string, "bookingDeadline": string, "checkInDeadline": string,
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/SlotItem"},
+                          "description": "项目场次返回本人性别可预约的项目及各自场地；旧整场场次没有此字段"},
             },
         },
         "Booking": {
@@ -439,6 +487,8 @@ def schemas():
                 "date": string, "time": string, "location": string,
                 "status": string, "statusText": string, "credential": string,
                 "notice": string,
+                "items": {"type": "array", "items": {"$ref": "#/components/schemas/BookingItem"},
+                          "description": "本次预约项目及各自场地；旧整场预约没有此字段"},
                 "actions": {"type": "object", "properties": {
                     "cancel": {"type": "boolean"}, "reschedule": {"type": "boolean"},
                     "abandon": {"type": "boolean"}}},
@@ -450,7 +500,11 @@ def schemas():
         },
         "BookingInput": {
             "type": "object", "required": ["slotId", "requestId"],
-            "properties": {"slotId": string, "requestId": string_ref_required()},
+            "properties": {"slotId": string, "requestId": string_ref_required(),
+                           "itemCodes": {"type": "array", "items": {"enum": ["height", "weight", "vital", "jump", "reach",
+                                                                                 "situp", "pullup", "sprint", "run800", "run1000"]},
+                                         "minItems": 1, "maxItems": 10,
+                                         "description": "项目场次必填：本人所选项目（按性别过滤）；旧整场场次不传"}},
         },
         "BookingChange": {
             "type": "object", "required": ["slotId", "bookingId", "requestId"],

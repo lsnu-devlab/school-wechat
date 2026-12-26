@@ -67,10 +67,23 @@ linkAccount({accountId,uid,version}) 必须携带页面读取的账号版本；�
 - `attemptsUsed`、`attemptsLimit` 为可选字段，是否展示及扣减口径由 #52 确认；后端未下发时前端不显示次数，不填默认上限。
 - `getReport` 的完整报告必须携带最新 `retest`；`getReportPage` 可只返回摘要，但若返回 `retest` 必须与详情一致。
 - `getSlotBrowser` 的第一个查询参数已接受可选 `retestReportId`。#52 必须校验该报告属于当前登录学生且为可预约状态，再筛选补测场次；不能只信任前端传入的 ID。
-- 现有 `createBooking` 入参白名单仍只有 `slotId` 与 `requestId`。真实后端必须依据权威场次/资格记录建立预约与补测报告的关联，或经评审后扩展命令契约；不要依赖云函数内存或前端 `globalData` 作为业务凭据。
+- `createBooking` 入参白名单已按 #74 扩展为 `slotId`、`requestId` 与可选 `itemCodes`（项目场次必填）；补测报告关联仍未实现，待 #76 接入。真实后端必须依据权威场次/资格记录建立预约与补测报告的关联，或经评审后扩展命令契约；不要依赖云函数内存或前端 `globalData` 作为业务凭据。
 
 前端行为：`eligible` 写入导航上下文 `globalData.retestReportId` 后切换到场次 tab；场次页把上下文传给 `getSlotBrowser` 并在选场时通过 URL 传给确认页；`pending`、退出补测、预约成功后清空上下文。该上下文只用于页面流转，不是资格证明。
 
 本地预览仅存在于 `cloudfunctions/tests/support/web-server.cjs`，且要求 `SPORTS_LOCAL_DEV=1`：默认 `eligible`；可用 `SPORTS_RETEST_STATE=pending|ineligible|no_session|closed` 固定单态，或 `rotate` 按报告 ID 分配五态。演示服务按登录令牌模拟“选择补测场次 → `createBooking` 成功 → 报告变 `pending`、`attemptsUsed=1`、`pendingBookingId=真实预约 ID`”；取消或放弃成功响应后回到可预约演示态（是否允许及次数口径仍由正式后端决定）。该内存模拟不能作为正式规则，接入 #52 后删除包装即可，页面和翻译层不改。
 
 回归测试：`tests/retest-entry.cjs` 覆盖五态翻译、上下文写入/清理、详情参数、场次透传与确认页；`tests/result-entry.cjs` 覆盖成绩页到详情页的导航。提交 #53 前将 `miniprogram/config/backend.ts` 的 `useLocalInDevtools` 改回 `false`，并排除本机配置与预览脚本。
+
+## 按项目预约（#74）
+
+完整设计与迁移说明见 [project-booking.md](project-booking.md)。要点：
+
+- 项目目录为独立字典（10 项，含性别适用、室内/室外类别、成绩码映射），不直接复用 `scoreItems`；场地按「校区 + 项目类别」：苏稽 indoor=文体中心一楼 / outdoor=田径场，海棠统一北校区操场。
+- 场次配置了 `session_items` 就是项目场次：`getSlot` / `getSlots` / `getSlotBrowser` 返回 `items[]`（按本人性别过滤，含 `venue`、`remaining`）；`remaining` 为本人可见项目余量合计。旧整场场次没有 `items` 字段。
+- `createBooking` 新增可选 `itemCodes`（1—10 项，不重复）；项目场次必填，旧整场不得传。任一项目满额返回 `ITEM_FULL`，`error.details = { itemCodes, itemNames }`，整单失败不产生部分预约；同轮同项目重复、同一时段重复返回 `DUPLICATE_BOOKING`。
+- 同一学生同一轮可有多条有效预约（不同场次、不同项目）；同一时段唯一由 `bookings_active_student_session_uq` 保证；同一轮同一项目唯一在事务内按学生锁校验。旧整场场次仍按每轮一条有效预约。
+- 改约整单进行且项目集合固定：目标场次未开放原项目、项目满额或同时段冲突都会失败并保留原预约。
+- `saveSession` 新增 `items[{itemCode, capacity}]`：有 items 时 `capacity` 由服务端按之和写回；名额不能低于已占用、不能取消有占用的项目；已有整场预约的场次不能改为项目预约（`CONFLICT`）。`items` 为空/不传是旧整场。
+- `Booking` / `AdminBooking` 增加 `items[]`（项目 + 各自场地）；`AdminSession` 增加 `items[]`（容量/占用/余量）；学校消息正文带预约项目与场地。
+- 迁移 `0025_project_booking.sql` 先于函数发布；本次未部署云端。

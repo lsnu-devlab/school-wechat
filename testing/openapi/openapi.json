@@ -427,6 +427,73 @@
           }
         }
       },
+      "SessionItemInput": {
+        "type": "object",
+        "required": [
+          "itemCode",
+          "capacity"
+        ],
+        "properties": {
+          "itemCode": {
+            "enum": [
+              "height",
+              "weight",
+              "vital",
+              "jump",
+              "reach",
+              "situp",
+              "pullup",
+              "sprint",
+              "run800",
+              "run1000"
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "该项目的独立名额；各项目合计不超过 1000"
+          }
+        }
+      },
+      "AdminSessionItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "category",
+          "venue",
+          "capacity",
+          "occupied",
+          "remaining"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "indoor",
+              "outdoor"
+            ]
+          },
+          "venue": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer"
+          },
+          "occupied": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          }
+        }
+      },
       "SessionInput": {
         "type": "object",
         "required": [
@@ -476,6 +543,13 @@
           },
           "checkInDeadline": {
             "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionItemInput"
+            },
+            "description": "场次项目名额；不传或空数组表示旧整场场次"
           }
         }
       },
@@ -503,6 +577,13 @@
           },
           "completed": {
             "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSessionItem"
+            },
+            "description": "已配置项目名额时的各项目容量与占用（只读视图）"
           }
         }
       },
@@ -539,6 +620,31 @@
           }
         }
       },
+      "BookingItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "venue"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "indoor",
+              "outdoor"
+            ]
+          },
+          "venue": {
+            "type": "string"
+          }
+        }
+      },
       "AdminBooking": {
         "type": "object",
         "required": [
@@ -569,6 +675,12 @@
           "checkedInAt": {
             "type": "string"
           },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingItem"
+            }
+          },
           "itemCode": {
             "type": "string"
           },
@@ -587,26 +699,24 @@
           "sessionId": {
             "type": "string"
           },
-          "itemCode": {
-            "enum": [
-              "all",
-              "whole",
-              "vital",
-              "sprint",
-              "reach",
-              "jump",
-              "pullup",
-              "situp",
-              "run800",
-              "run1000"
-            ]
-          },
           "attendance": {
             "enum": [
               "all",
               "pending",
               "signed"
             ]
+          },
+          "itemCode": {
+            "type": "string",
+            "description": "项目编码（如 vital）、whole=仅旧整场预约、all=全部"
+          },
+          "college": {
+            "type": "string",
+            "description": "仅学院账号：传别的学院会被拒绝并记审计"
+          },
+          "campus": {
+            "type": "string",
+            "description": "学校账号按校区筛选（苏稽校区/海棠校区）；学院/签到员范围由账号固定"
           }
         }
       },
@@ -690,6 +800,40 @@
           }
         }
       },
+      "SlotItem": {
+        "type": "object",
+        "required": [
+          "code",
+          "name",
+          "category",
+          "venue",
+          "capacity",
+          "remaining"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "indoor",
+              "outdoor"
+            ]
+          },
+          "venue": {
+            "type": "string"
+          },
+          "capacity": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          }
+        }
+      },
       "TestSlot": {
         "type": "object",
         "required": [
@@ -746,6 +890,13 @@
           },
           "checkInDeadline": {
             "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlotItem"
+            },
+            "description": "项目场次返回本人性别可预约的项目及各自场地；旧整场场次没有此字段"
           }
         }
       },
@@ -786,6 +937,13 @@
           },
           "notice": {
             "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingItem"
+            },
+            "description": "本次预约项目及各自场地；旧整场预约没有此字段"
           },
           "actions": {
             "type": "object",
@@ -828,6 +986,26 @@
           "requestId": {
             "type": "string",
             "description": "幂等键，同一次操作重放不会重复扣减"
+          },
+          "itemCodes": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "height",
+                "weight",
+                "vital",
+                "jump",
+                "reach",
+                "situp",
+                "pullup",
+                "sprint",
+                "run800",
+                "run1000"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "项目场次必填：本人所选项目（按性别过滤）；旧整场场次不传"
           }
         }
       },
@@ -2508,7 +2686,7 @@
           },
           {
             "action": "getBookingPage",
-            "summary": "分页查预约（可按场次/项目/关键词/到场状态）",
+            "summary": "分页查预约（可按场次/关键词/到场状态/项目；学院账号固定本院本校区且不返回预约码；学校账号可按校区筛选）",
             "role": "admin",
             "args": [
               {

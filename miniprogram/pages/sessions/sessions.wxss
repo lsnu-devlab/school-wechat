@@ -41,3 +41,20 @@ page { background: #f4f6f5; }
 .slot-time, .slot-date, .slot-remaining { font-variant-numeric: tabular-nums; }
 .booking-shortcut > view { min-width: 0; flex-wrap: wrap; line-height: 1.4; }
 .change-tip, .retest-tip { line-height: 1.45; flex-wrap: wrap; }
+.slot-card { margin: 0 24rpx; border-bottom: 1rpx solid #edf1ee; }
+.slot-card .slot-row { margin: 0; padding: 24rpx 0 14rpx; border-bottom: 0; }
+.project-picker { padding: 0 0 20rpx; }
+.project-group { margin-top: 14rpx; }
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.group-copy { display: flex; align-items: baseline; gap: 12rpx; min-width: 0; flex-wrap: wrap; }
+.group-title { font-size: 27rpx; font-weight: 600; color: #24463e; }
+.group-venue { font-size: 24rpx; color: #6b7e76; }
+.group-all { flex-shrink: 0; font-size: 24rpx; color: #168676; padding: 8rpx 4rpx; }
+.project-items { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 12rpx; }
+.project-chip { display: flex; align-items: center; gap: 8rpx; padding: 10rpx 16rpx; border: 2rpx solid #d9e5e0; border-radius: 12rpx; background: #fafcfb; font-size: 25rpx; color: #24463e; }
+.project-chip--selected { border-color: #168676; background: #e7f2ed; color: #125c52; font-weight: 500; }
+.chip-remaining { font-size: 22rpx; color: #6b7e76; }
+.project-chip--selected .chip-remaining { color: #2a6f63; }
+.project-chip--full .chip-remaining { color: #a56422; }
+.project-footer { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-top: 18rpx; }
+.project-count { font-size: 24rpx; color: #6b7e76; }

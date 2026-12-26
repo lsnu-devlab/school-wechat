@@ -15,15 +15,28 @@ function identifier(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(value)) invalid()
   return value
 }
+// 预约项目编码集合：非空、不重复、最多 10 项（目录共 10 项）。
+function projectCodes(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 10) invalid()
+  const seen = new Set<string>()
+  for (const code of value) {
+    if (typeof code !== 'string' || !/^[a-z][a-z0-9_]{0,31}$/.test(code) || seen.has(code)) invalid()
+    seen.add(code)
+  }
+  return value as string[]
+}
 export function parseAppointmentCommand(value: unknown): AppointmentCommand {
   const event = object(value)
   keys(event, ['action', 'input'])
   const input = object(event.input)
   const requestId = identifier(input.requestId)
   switch (event.action) {
-    case 'createBooking':
-      keys(input, ['requestId', 'slotId'])
-      return { action: event.action, input: { requestId, slotId: identifier(input.slotId) } }
+    case 'createBooking': {
+      keys(input, ['requestId', 'slotId', 'itemCodes'])
+      return input.itemCodes === undefined
+        ? { action: event.action, input: { requestId, slotId: identifier(input.slotId) } }
+        : { action: event.action, input: { requestId, slotId: identifier(input.slotId), itemCodes: projectCodes(input.itemCodes) } }
+    }
     case 'cancelBooking':
     case 'abandonBooking':
     case 'rescheduleBooking': {

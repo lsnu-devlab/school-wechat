@@ -2,10 +2,11 @@
 const { structuredClone } = globalThis
 const { checkInDeadline } = require('../../dist/.build/shared/booking')
 exports.createMemoryStore = (sessions, clock) => {
-  let state = { sessions: structuredClone(sessions), bookings: [], events: [], requests: {} }
+  let state = { sessions: structuredClone(sessions), bookings: [], items: [], events: [], requests: {}, students: {} }
   let queue = Promise.resolve()
-  return {
+  const store = {
     snapshot: () => structuredClone(state),
+    setStudentSex(studentId, sex) { state.students[studentId] = sex },
     transaction(work) {
       const pending = queue.then(async () => {
         const draft = structuredClone(state)
@@ -22,9 +23,33 @@ exports.createMemoryStore = (sessions, clock) => {
           async getSession(id) { return structuredClone(draft.sessions.find(x => x.id === id) || null) },
           async assertEligible() {},
           async getBooking(id) { return structuredClone(draft.bookings.find(x => x.id === id) || null) },
-          async findActive(studentId, roundId) {
-            return structuredClone(draft.bookings.find(x => x.studentId === studentId &&
-              x.roundId === roundId && ['reserved', 'checked_in'].includes(x.status)) || null)
+          async findActiveBookings(studentId, roundId) {
+            return structuredClone(draft.bookings.filter(x => x.studentId === studentId &&
+              x.roundId === roundId && ['reserved', 'checked_in'].includes(x.status))
+              .sort((a, b) => a.createdAt - b.createdAt || String(a.id).localeCompare(String(b.id))))
+          },
+          async studentSex(studentId) { return draft.students[studentId] || null },
+          async getSessionItemUsage(sessionId) {
+            const session = draft.sessions.find(x => x.id === sessionId)
+            return (session.items || []).map(def => {
+              const rows = draft.items.filter(i => i.itemCode === def.itemCode).map(i => ({
+                item: i, booking: draft.bookings.find(b => b.id === i.bookingId),
+              })).filter(x => x.booking && x.booking.sessionId === sessionId)
+              const occupied = rows.filter(x => isOccupied(x.booking, session)).length
+              const released = rows.filter(x => x.booking.backfillAt === undefined &&
+                (isExpired(x.booking, session) || x.booking.cancelReason === 'timeout' ||
+                  (x.booking.status === 'cancelled' && x.booking.updatedAt >= session.bookingDeadline))).length
+              const used = rows.filter(x => x.booking.backfillAt !== undefined && isOccupied(x.booking, session)).length
+              return { itemCode: def.itemCode, capacity: def.capacity, occupied,
+                remaining: def.capacity - occupied,
+                backfillRemaining: Math.max(0, Math.min(def.capacity - occupied, released - used)) }
+            })
+          },
+          async getBookingItemCodes(bookingId) {
+            return draft.items.filter(i => i.bookingId === bookingId).map(i => i.itemCode)
+          },
+          async insertBookingItems(bookingId, itemCodes) {
+            for (const itemCode of itemCodes) draft.items.push({ bookingId, itemCode })
           },
           async hasApprovedExemption() { return false },
           async countOccupied(sessionId) {
@@ -68,4 +93,5 @@ exports.createMemoryStore = (sessions, clock) => {
       return pending
     },
   }
+  return store
 }
