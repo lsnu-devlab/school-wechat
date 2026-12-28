@@ -2,19 +2,36 @@
 <view class="page">
 <page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh">
 <block wx:if="{{booking}}">
-<view class="detail-status"><t-icon name="{{booking.status === 'reserved' ? 'check-circle' : 'info-circle'}}" size="68rpx" color="#168676" /><view><view class="detail-status-title">{{booking.statusText}}</view><view wx:if="{{booking.emergencyReason}}">停办原因：{{booking.emergencyReason}}</view><view wx:if="{{statusHint}}" class="muted">{{statusHint}}</view></view></view>
-<view class="card"><view class="label">{{booking.roundName}}</view><view class="card-title">{{booking.date}}</view><view class="detail-time">{{booking.time}}</view><view class="muted">{{booking.location}}</view></view>
-<view wx:if="{{booking.retest}}" class="card retest-booking"><view class="card-title">补测预约</view><view class="muted">请按补测场次时间到场参加补测；补测成绩发布后覆盖原成绩并保留修订记录。</view></view>
-<view wx:if="{{booking.items && booking.items.length}}" class="card"><view class="card-title">预约项目</view><view class="detail-item" wx:for="{{booking.items}}" wx:key="code"><text class="detail-item-name">{{item.name}}</text><text class="detail-item-venue">{{item.venue}}</text></view></view>
-<view wx:if="{{usableCode}}" class="card credential"><view class="code-title">入场预约码</view><view class="code-hint">向现场工作人员出示</view><booking-code value="{{booking.credential}}" /><view wx:if="{{shortCode}}" class="credential-code">{{shortCode}}</view><view class="code-hint">请勿将预约码转发他人</view><t-button size="small" theme="primary" variant="text" bind:tap="openCode">放大预约码</t-button></view>
+<view class="detail-table">
+  <view class="detail-row"><text>预约编号</text><text>{{shortCode || '—'}}</text></view>
+  <view class="detail-row"><text>预约人</text><text>{{student.name}}</text></view>
+  <view class="detail-row"><text>学号</text><text>{{student.studentNo}}</text></view>
+  <view class="detail-row"><text>预约内容</text><view><text wx:if="{{windowId}}">{{booking.roundName}}</text><view wx:for="{{windowId ? [] : booking.items}}" wx:key="code">{{item.name}}</view><text wx:if="{{!windowId && !booking.items.length}}">整场体测</text></view></view>
+  <view class="detail-row"><text>测试日期</text><text>{{booking.date}}</text></view>
+  <view class="detail-row"><text>测试时段</text><text>{{booking.time}}</text></view>
+  <view class="detail-row"><text>测试地点</text><text>{{booking.location}}</text></view>
+  <view class="detail-row"><text>预约状态</text><text>{{booking.statusText}}</text></view>
+  <view wx:if="{{booking.retest}}" class="detail-row"><text>预约类型</text><text>补测</text></view>
+  <view wx:if="{{booking.status === 'reserved' && checkInDeadlineText}}" class="detail-row"><text>签到截止</text><text>{{checkInDeadlineText}}</text></view>
+  <view wx:if="{{booking.status === 'reserved' && booking.cancelRemaining >= 0}}" class="detail-row"><text>本轮剩余取消次数</text><text>{{booking.cancelRemaining}} 次</text></view>
+  <view wx:if="{{booking.emergencyReason}}" class="detail-row"><text>停办原因</text><text>{{booking.emergencyReason}}</text></view>
+</view>
+<view wx:if="{{statusHint}}" class="notice">{{statusHint}}</view>
+<view wx:if="{{usableCode}}" class="card credential"><view class="code-title">{{windowId ? '一级入场预约码' : '项目预约码'}}</view><view class="code-hint">向现场工作人员出示</view><booking-code value="{{booking.credential}}" /><view wx:if="{{shortCode}}" class="credential-code">{{shortCode}}</view><view class="code-hint">请勿将预约码转发他人</view><t-button size="small" theme="primary" variant="text" bind:tap="openCode">放大预约码</t-button></view>
 <view wx:if="{{!usableCode}}" class="card code-invalid"><t-icon name="info-circle" size="40rpx" /><text>{{codeStatus}}</text></view>
 <view class="freshness"><text>{{refreshError ? '状态更新失败，请刷新后出示凭证' : '状态更新于 '+updatedAt}}</text><t-button size="small" variant="text" theme="primary" custom-style="margin:0;padding:0;--td-button-primary-text-disabled-color:var(--td-brand-color);" disabled="{{refreshing}}" bind:tap="refreshManually"><view class="refresh-button-content"><view class="refresh-button-icon {{refreshing ? 'refresh-button-icon--spinning' : ''}}"><t-icon name="refresh" size="32rpx" /></view><text>刷新</text></view></t-button></view>
-<view class="list"><t-cell title="预约人" note="{{student.name}}" /><t-cell title="学号" note="{{student.studentNo}}" /><t-cell title="预约状态" note="{{booking.statusText}}" /><t-cell wx:if="{{booking.status === 'reserved' && checkInDeadlineText}}" title="签到截止" note="{{checkInDeadlineText}}" /><t-cell wx:if="{{booking.status === 'reserved' && booking.cancelRemaining >= 0}}" title="本轮剩余取消次数" note="{{booking.cancelRemaining + ' 次'}}" /></view><view wx:if="{{booking.notice}}" class="notice">{{booking.notice}}</view>
-<view class="card"><view class="card-title">体测提醒与到场辅助</view><t-button size="small" variant="outline" disabled="{{capabilityBusy}}" data-scene="appointment_reminder" bind:tap="subscribeReminder">订阅体测前提醒</t-button><t-button size="small" variant="outline" disabled="{{capabilityBusy}}" data-scene="session_changed" bind:tap="subscribeReminder">订阅场次变更</t-button><t-button size="small" variant="outline" disabled="{{capabilityBusy}}" data-scene="results_published" bind:tap="subscribeReminder">订阅成绩发布</t-button><t-button size="small" variant="outline" disabled="{{capabilityBusy}}" bind:tap="locateArrival">确认到场位置</t-button><view class="muted">{{capabilityMessage}}</view></view>
-<view class="card"><view class="card-title">入场流程</view><view class="muted">预约 → 现场签到 → 分批入场 → 完成测试</view></view>
+<view wx:if="{{capabilities.visible}}" class="card">
+  <view class="card-title">体测提醒与到场辅助</view>
+  <t-button wx:if="{{capabilities.reminder}}" size="small" variant="outline" disabled="{{capabilityBusy}}" data-scene="appointment_reminder" bind:tap="subscribeReminder">订阅体测前提醒</t-button>
+  <t-button wx:if="{{capabilities.changes}}" size="small" variant="outline" disabled="{{capabilityBusy}}" data-scene="session_changed" bind:tap="subscribeReminder">订阅场次变更</t-button>
+  <t-button wx:if="{{capabilities.results}}" size="small" variant="outline" disabled="{{capabilityBusy}}" data-scene="results_published" bind:tap="subscribeReminder">订阅成绩发布</t-button>
+  <t-button wx:if="{{capabilities.location}}" size="small" variant="outline" disabled="{{capabilityBusy}}" bind:tap="locateArrival">确认到场位置</t-button>
+  <view wx:if="{{capabilityMessage}}" class="muted">{{capabilityMessage}}</view>
+</view>
+
 <view class="actions"><t-button wx:if="{{nextAction}}" block theme="primary" bind:tap="nextStep">{{nextAction === 'results' ? '查看体测成绩' : '重新预约'}}</t-button><t-button wx:if="{{booking.actions.reschedule}}" block theme="primary" bind:tap="reschedule">更换预约时段</t-button><t-button wx:if="{{booking.actions.cancel}}" block variant="outline" data-action="cancel" bind:tap="ask">取消预约</t-button><t-button wx:if="{{booking.actions.abandon}}" block variant="outline" data-action="abandon" bind:tap="ask">放弃本次预约</t-button></view>
 </block></page-state>
 <t-dialog visible="{{resultPopup}}" title="预约成功" content="请按预约时间携带学生证到场，并向现场教师出示预约码。" confirm-btn="知道了" bind:confirm="closeResult" bind:close="closeResult" />
-<t-popup visible="{{codePopup && usableCode}}" placement="center" close-btn bind:visible-change="closeCode"><view class="code-enlarged"><view class="code-title">入场预约码</view><view class="code-hint">{{booking.date}} {{booking.time}}</view><booking-code value="{{booking.credential}}" size="{{420}}" /><view wx:if="{{shortCode}}" class="credential-code">{{shortCode}}</view><view class="code-hint">{{booking.location}}</view><view class="code-hint">{{statusHint}}</view></view></t-popup>
+<t-popup visible="{{codePopup && usableCode}}" placement="center" close-btn bind:visible-change="closeCode"><view class="code-enlarged"><view class="code-title">{{windowId ? '一级入场预约码' : '项目预约码'}}</view><view class="code-hint">{{booking.date}} {{booking.time}}</view><booking-code value="{{booking.credential}}" size="{{420}}" /><view wx:if="{{shortCode}}" class="credential-code">{{shortCode}}</view><view class="code-hint">{{booking.location}}</view><view class="code-hint">{{statusHint}}</view></view></t-popup>
 <t-dialog visible="{{dialog}}" title="{{action === 'cancel' ? '取消本次预约？' : '放弃本次预约？'}}" content="{{action === 'cancel' ? '取消后将释放预约名额，如需参加请重新预约。' : '本次预约将结束，如需再次参加请按学校规定办理。'}}" confirm-btn="{{busy ? '处理中…' : '确认'}}" cancel-btn="再想想" bind:confirm="confirmAction" bind:cancel="closeDialog" />
 </view>

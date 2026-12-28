@@ -52,6 +52,7 @@ export function adminSession(row: Row): AdminSession {
   return {id:String(row.id),roundId:String(row.round_id),version:Number(row.version),title:String(row.title),date:dateKey(row.start_at),
     collegeIds:row.college_ids as string[],collegeYears:row.college_years as number[],bookingOpenAt:row.booking_open_at?new Date(millis(row.booking_open_at)+8*3600000).toISOString().slice(0,16):null,
     startTime:clockTime(row.start_at),endTime:clockTime(row.end_at),location:String(row.location),campus:String(row.campus||''),
+    bookingWindowId:String(row.booking_window_id||''),
     capacity:Number(row.capacity),state:row.state as AdminSession['state'],
     cancelUntil:new Date(millis(row.cancel_until)+8*3600000).toISOString().slice(0,16),
     bookingDeadline:new Date(millis(row.booking_deadline)+8*3600000).toISOString().slice(0,16),
@@ -89,7 +90,7 @@ export function bookingItems(value: unknown): {code:string;name:string;category:
   return (list as Record<string, unknown>[]).map(x => ({ code: String(x.code), name: String(x.name),
     category: String(x.category) === 'outdoor' ? 'outdoor' as const : 'indoor' as const }))
 }
-export const bookingSelect = `SELECT b.*,s.start_at,s.end_at,s.cancel_until,s.location,s.campus AS campus,r.name AS round_name,
+export const bookingSelect = `SELECT b.*,s.booking_window_id,s.start_at,s.end_at,s.cancel_until,s.location,s.campus AS campus,r.name AS round_name,
   (SELECT rb.retest_report_id FROM fitness.bookings rb WHERE rb.id=b.id) AS retest_report_id,
   CASE WHEN b.status='cancelled' THEN (SELECT e.details->>'message' FROM fitness.booking_events e WHERE e.booking_id=b.id AND e.action='cancel' AND e.details->>'reason'='emergency' LIMIT 1) END AS emergency_reason,
   coalesce((SELECT jsonb_agg(jsonb_build_object('code',bi.item_code,'name',bp.name,'category',bp.category) ORDER BY bp.sort_order) FROM fitness.booking_items bi JOIN fitness.booking_projects bp ON bp.code=bi.item_code WHERE bi.booking_id=b.id),'[]'::jsonb) AS booking_items,

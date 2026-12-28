@@ -1,3 +1,4 @@
+import {studentQueryService} from '../../services/student-query.service'
 import { pendingRequestId, clearPendingRequest } from '../../utils/pending-request'
 import type { Booking, Student } from '../../models/fitness'
 import { identityService } from '../../services/identity.service'
@@ -12,9 +13,9 @@ import type {SubscriptionScene} from '../../../shared/wechat-capabilities'
 
 const unloadedPages = new WeakSet<object>()
 Component({
-  data: { showSuccess:false,resultPopup:false,capabilityBusy:false,capabilityMessage:'',loading: true, error: '', id: '', booking: null as Booking | null, student: null as Student | null, dialog: false, action: '', busy: false, codePopup:false, usableCode:false, shortCode:'', statusHint:'', codeStatus:'', nextAction:'', updatedAt:'', refreshing:false, refreshError:'', checkInDeadlineText:'' },
+  data: { capabilities: wechatCapabilityService.availability(), showSuccess:false,resultPopup:false,capabilityBusy:false,capabilityMessage:'',loading: true, error: '', windowId:'',id: '', booking: null as Booking | null, student: null as Student | null, dialog: false, action: '', busy: false, codePopup:false, usableCode:false, shortCode:'', statusHint:'', codeStatus:'', nextAction:'', updatedAt:'', refreshing:false, refreshError:'', checkInDeadlineText:'' },
   methods: {
-    onLoad(query: Record<string, string>) { this.setData({ id: query.id || '',showSuccess:query.result==='reserved',resultPopup:false,capabilityBusy:false,capabilityMessage:'' }) },
+    onLoad(query: Record<string, string>) { this.setData({ windowId:query.windowId||'',id: query.id || '',showSuccess:query.result==='reserved',resultPopup:false,capabilityBusy:false,capabilityMessage:'' }) },
     closeResult(){this.setData({resultPopup:false,showSuccess:false})},
     async subscribeReminder(event:WechatMiniprogram.TouchEvent){
       if(this.data.capabilityBusy)return
@@ -50,6 +51,22 @@ Component({
     onUnload() { stopRefresh(this);unloadedPages.add(this);invalidateResource(this) },
     async refresh(quiet=false) {
       if (unloadedPages.has(this)) return
+      if(this.data.windowId){
+        await loadResource(this,()=>Promise.all([studentQueryService.windowAdmission(this.data.windowId),identityService.getStudent()]),
+          value=>this.setData(value),([entry,student])=>{
+            const start=formatShanghaiDateTime(entry.startAt),end=formatShanghaiDateTime(entry.endAt)
+            const future=Date.now()<Date.parse(entry.startAt),ended=Date.now()>=Date.parse(entry.endAt)
+            const booking:Booking={id:entry.id,slotId:entry.windowId,roundName:entry.title,
+              date:start.slice(0,10),time:start.slice(-5)+'—'+end.slice(-5),location:entry.campus,
+              startAt:entry.startAt,checkInDeadline:entry.endAt,credential:entry.credential,
+              status:entry.checkedIn?'checked_in':'reserved',statusText:entry.checkedIn?'已入场':'已预约',notice:'',
+              actions:{cancel:!entry.checkedIn&&!ended,reschedule:!entry.checkedIn&&!ended,abandon:false}}
+            return {booking,student,usableCode:entry.usable,shortCode:entry.id.replace(/-/g,'').slice(0,10).toUpperCase(),
+              statusHint:bookingPresentation(booking).statusHint,codeStatus:entry.checkedIn?'已完成一级入场核验':future?'未到预约时段，预约码暂未生效':ended?'预约时段已结束':'场次未开放',
+              checkInDeadlineText:end,updatedAt:updateTime()}
+          },{silent:quiet===true&&!!this.data.booking})
+        return
+      }
       await loadResource(this, () => Promise.all([appointmentService.getBooking(this.data.id), identityService.getStudent()]),
         value => this.setData(value), ([booking, student]) => {
           const state=bookingPresentation(booking)
@@ -70,6 +87,17 @@ Component({
     reschedule() {
       if (!this.data.booking?.actions.reschedule) return
       const app = getApp<IAppOption>()
+      if(this.data.windowId){
+        app.globalData.windowToChange=this.data.windowId
+        wx.switchTab({url:routes.sessions})
+        return
+      }
+      if(this.data.booking.items?.length===1){
+        app.globalData.bookingToChange=''
+        app.globalData.retestReportId=''
+        wx.navigateTo({url:routes.projectSessions+'?bookingId='+encodeURIComponent(this.data.id)+'&itemCode='+encodeURIComponent(this.data.booking.items[0].code)})
+        return
+      }
       // 改约与补测互斥：清掉补测残留，避免场次页误入补测模式。
       app.globalData.retestReportId = ''
       app.globalData.bookingToChange = this.data.id
@@ -80,6 +108,15 @@ Component({
     async confirmAction() {
       if (unloadedPages.has(this) || this.data.busy) return
       const action = this.data.action
+      if(this.data.windowId){
+        this.setData({busy:true})
+        try{
+          await studentQueryService.cancelWindow(this.data.windowId)
+          wx.navigateBack({delta:1,fail:()=>wx.switchTab({url:routes.sessions})})
+        }catch(error){wx.showToast({icon:'none',title:error instanceof Error?error.message:'取消失败'})}
+        finally{this.setData({busy:false,dialog:false})}
+        return
+      }
       const expected = action === 'cancel' ? 'cancelled' : 'withdrawn'
       this.setData({ busy: true })
       try {

@@ -5,10 +5,10 @@ import { cancelReasonText } from '../../utils/booking-view'
 import type { Booking } from '../../models/fitness'
 import {studentQueryService} from '../../services/student-query.service'
 Component({
-  data: { loading: true, refreshing:false, error: '', routes, bookings: [] as Booking[], visibleBookings: [] as (Booking & { cancelReasonText?: string; itemNames?: string })[], page:1,total:0,pageSize:20,status: 'active' },
+  data: { loading: true, refreshing:false, error: '', routes, pendingWindowId:'',hasReservedWindow:false, bookings: [] as Booking[], visibleBookings: [] as (Booking & { cancelReasonText?: string; itemNames?: string })[], page:1,total:0,pageSize:20,status: 'active' },
   methods: {
     onLoad(query: Record<string, string>) {
-      void query
+      this.setData({pendingWindowId:query.windowId||''})
     },
     onShow() {
       void this.refresh()
@@ -18,7 +18,16 @@ Component({
     onUnload() { stopRefresh(this);invalidateResource(this) },
     async refresh(quiet=false) {
       await loadResource(this, () => studentQueryService.bookings(this.data.page,this.data.status),
-        (value) => this.setData(value), (result) => ({bookings:result.items,visibleBookings:result.items.map(item=>({...item,cancelReasonText:cancelReasonText(item.cancelReason),itemNames:(item.items||[]).map(row=>row.name+'（'+row.venue+'）').join('、')})),total:result.total}),{silent:quiet===true})
+        (value) => this.setData(value), (result) => ({bookings:result.items,visibleBookings:result.items.map(item=>({...item,cancelReasonText:cancelReasonText(item.cancelReason),itemNames:(item.items||[]).map(row=>row.name).join('、')})),total:result.total}),{silent:quiet===true})
+    },
+    updateReservedWindows(event:WechatMiniprogram.CustomEvent<{hasReserved:boolean}>) {
+      this.setData({hasReservedWindow:event.detail.hasReserved})
+      if(this.data.pendingWindowId&&event.detail.hasReserved){
+        const id=this.data.pendingWindowId
+        this.setData({pendingWindowId:''})
+        const component=this.selectComponent('#reserved-booking-windows') as {viewReservation?:(event:unknown)=>void}
+        component?.viewReservation?.({currentTarget:{dataset:{id}}})
+      }
     },
     filter(rows: Booking[], status: string) {
       return status === 'all' ? rows : rows.filter(row => ['reserved', 'checked_in', 'entered'].includes(row.status))

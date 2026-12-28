@@ -241,7 +241,7 @@ exports.run = async root => {
     sessionsPage.setData({ bookingId: '', retestReportId: '' })
     events.length = 0
     sessionsPage.selectSlot({ currentTarget: { dataset: { id: 'slot/1' } } })
-    assert.deepEqual(events, [['navigateTo', routes.confirm + '?id=slot%2F1']], '普通预约 URL 不应多出补测参数')
+    assert.deepEqual(events, [], '普通预约从一级场次进入')
 
     let stoppedRefresh = false
     sessionsPage.refresh = () => { stoppedRefresh = true }

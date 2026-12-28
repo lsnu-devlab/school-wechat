@@ -58,3 +58,6 @@ page { background: #f4f6f5; }
 .project-chip--full .chip-remaining { color: #a56422; }
 .project-footer { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-top: 18rpx; }
 .project-count { font-size: 24rpx; color: #6b7e76; }
+
+.unavailable-row { background: #f5f6f5; }
+.unavailable-row .slot-time,.unavailable-row .slot-location,.unavailable-row .slot-unavailable,.unavailable-row .project-count { color: #a1aaa5; }

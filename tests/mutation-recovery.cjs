@@ -8,7 +8,7 @@ exports.run=async()=>{
   const confirm=()=>{const p=page('../miniprogram/pages/booking-confirm/booking-confirm.ts');p.setData({id:'target',operationId:'same-request',student:{id:'student'},slot:{id:'target'}});return p;};
   try{
     let queries=0;s.getBookings=async()=>{queries++;return[booking];};s.createBooking=async()=>{throw new Error('响应丢失');};
-    const p=confirm();await p.submit();assert.equal(queries,1);assert(redirects.pop().includes('id=confirmed'));assert.equal(p.data.submitting,false);
+    const p=confirm();await p.submit();assert.equal(queries,1);assert.match(redirects.pop(),/id=confirmed$/,'重查已有预约时只打开详情，不显示本次预约成功弹窗');assert.equal(p.data.submitting,false);
     const {ServiceError}=require('../miniprogram/services/service-error.ts');
     for(const code of ['NETWORK_ERROR','INTERNAL_ERROR']){
       s.createBooking=async()=>{throw new ServiceError(code,'响应丢失');};

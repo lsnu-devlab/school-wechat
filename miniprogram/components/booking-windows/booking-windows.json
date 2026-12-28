@@ -1,0 +1,10 @@
+{
+  "component": true,
+  "usingComponents": {
+    "booking-calendar": "/components/booking-calendar/booking-calendar",
+    "t-tabs": "tdesign-miniprogram/tabs/tabs",
+    "t-tab-panel": "tdesign-miniprogram/tab-panel/tab-panel",
+    "t-button": "tdesign-miniprogram/button/button",
+    "t-dialog": "tdesign-miniprogram/dialog/dialog"
+  }
+}

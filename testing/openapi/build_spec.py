@@ -160,8 +160,9 @@ add("admin", "cleanupExpired", "清理过期的导入任务/幂等记录",
     R("CleanupCounts"), "admin", [{"limit": 100}])
 add("admin", "getSessionOptionPage", "签到员用的场次下拉（分页）",
     [R("PageQuery")], R("SimplePage"), "staff", [{"page": 1, "pageSize": 20}])
-add("admin", "getWorkbenchPage", "签到工作台分页（待签到名单）",
-    [R("BookingPageQuery")], R("BookingPage"), "staff", [{"page": 1, "pageSize": 10}])
+add("admin", "getWorkbenchPage", "按项目分类查询签到工作台，服务端分页",
+    [{"allOf": [R("PageQuery"), {"type": "object", "properties": {"group": S(enum=["all", "pullup", "sprint", "endurance", "indoor"])}}]}],
+    R("WorkbenchPage"), "staff", [{"page": 1, "pageSize": 20, "group": "indoor"}])
 add("admin", "getExemptionPage", "免测申请分页（学院查看本院，学校查看已送审申请）",
     [R("ExemptPageQuery")], R("ExemptPage"), "admin",
     [{"page": 1, "pageSize": 10, "status": "pending"}])
@@ -417,6 +418,42 @@ for entry in ACTIONS[:]:
         ACTIONS.append({**entry, "group": "admin"})
 
 
+window_input = {
+    "id": uuid, "version": int_value, "title": S(), "roundId": uuid, "campus": S(),
+    "startAt": S(), "endAt": S(), "bookingDeadline": S(),
+    "capacity": S("integer", minimum=1, maximum=1000), "state": S(enum=["open", "closed"]),
+}
+window_output = fields({**window_input, "remaining": int_value, "reserved": S("boolean"), "blockedWindowId": uuid,
+                        "canReserve": S("boolean"), "canCancel": S("boolean")}, *window_input)
+for group, role in [("admin", "admin"), ("appointment", "student")]:
+    query = page_fields({"view": S(enum=["available", "reserved", "all", "schedule"]),
+                         "date": S(format="date"), "month": S(pattern=r"^\d{4}-\d{2}$"),
+                         "period": S(enum=["all", "am", "pm"])}) if group == "appointment" else R("PageQuery")
+    add(group, "getBookingWindowPage", "分页查询一级大场次", [query],
+        fields({"items": S("array", items=window_output), "total": int_value,
+                **({"date": S(format="date"), "page": int_value,
+                    "calendar": S("array", items=fields({"date": S(format="date"), "status": S(enum=["open", "full", "closed"]),
+                        "remaining": int_value, "reserved": S("boolean")}, "date", "status", "remaining", "reserved")),
+                    "months": fields({"first": S(), "last": S()})} if group == "appointment" else {})}, "items", "total"),
+        role, [page_example])
+add("admin", "saveBookingWindow", "设置一级场次时间和总名额，编辑时校验版本号",
+    [fields(window_input, "title", "roundId", "campus", "startAt", "endAt", "bookingDeadline", "capacity", "state")],
+    window_output, "admin")
+add("appointment", "getNextBooking", "首页当前或最近一场预约摘要", [],
+    {"anyOf": [fields({"id": uuid, "kind": S(enum=["window", "project"]), "title": S(), "location": S(),
+                        "date": S(format="date"), "time": S(), "ongoing": S("boolean"), "signed": S("boolean")}), S("null")]}, "student")
+add("admin", "getWindowAdmissions", "一级入场名单，按校区、姓名、学号或预约短码分页查询",
+    [page_fields({"campus": S(), "search": S()})],
+    fields({"items": S("array", items=OBJ()), "total": int_value, "page": int_value, "pageSize": int_value}, "items", "total"), "admin")
+add("appointment", "getWindowAdmission", "查询本人一级入场凭证，旧预约首次查询时生成", [uuid],
+    fields({"credential": S(), "usable": S("boolean"), "checkedIn": S("boolean")}, "credential", "usable", "checkedIn"), "student")
+add("appointment", "rescheduleBookingWindow", "原子改约一级场次，有项目预约时先处理项目", [fields({"id": uuid, "targetId": uuid}, "id", "targetId")], window_output, "student")
+add("appointment", "reserveBookingWindow", "先预约一级场次，占用一个总名额",
+    [id_arg], window_output, "student")
+add("appointment", "cancelBookingWindow", "无有效子项目预约时，取消一级预约并释放总名额",
+    [id_arg], window_output, "student")
+
+
 def schemas():
     string = {"type": "string"}
     num_or_null = {"type": ["number", "null"]}
@@ -450,9 +487,20 @@ def schemas():
             "period": S(enum=["all", "am", "pm"], default="all"),
             "bookingId": S(format="uuid", description="改约时传入原预约 ID"),
             "retestReportId": S(format="uuid", description="补测时传入本人的原始成绩 ID，与 bookingId 互斥"),
+            "itemCode": S(description="按单个项目筛选时段及余量，与 wholeOnly 互斥；改约时必须属于原预约项目"),
+            "wholeOnly": S("boolean", description="只返回整场时段，同时提供可选项目目录"),
+            "windowId": S(format="uuid", description="本人已预约的一级场次 ID，仅查询此场次的子时段"),
+            "projectsOnly": S("boolean", description="使用 windowId 查询项目及其时段数量，与 itemCode 互斥"),
         }, "page", "pageSize"),
         "SlotBrowserResult": fields({
-            "items": S("array", items={"allOf": [R("TestSlot"), fields({"activeBookingId": S()}, "activeBookingId")]}),
+            "projectName": S(description="筛选指定项目时返回其名称"),
+            "originalSlotId": uuid,
+            "items": S("array", items={"allOf": [R("TestSlot"), fields({
+                "activeBookingId": S(), "blockedBookingId": S(), "blockReason": S(), "title": S(), "roundName": S(),
+            }, "activeBookingId")]}),
+            "projectOptions": S("array", items=fields({
+                "code": S(), "name": S(), "category": S(enum=["indoor", "outdoor"]), "slotCount": int_value,
+            }, "code", "name", "category")),
             "calendar": S("array", items=fields({"date": S(format="date"), "remaining": int_value,
                                                 "status": S(enum=["open", "full", "paused", "closed"])})),
             "months": fields({"first": S(), "last": S()}, "first", "last"),
@@ -578,6 +626,10 @@ def schemas():
                              "description": "补测场次（#76）：仅专门补测时段开放补考预约，须按项目设置名额；其他场次不开放补考选项。已有预约的场次不能更改该标记"},
             },
         },
+        "WorkbenchPage": fields({"items": S("array", items=R("AdminSession")), "total": int_value,
+            "page": int_value, "pageSize": int_value, "day": S(format="date"),
+            "counts": fields({"booked": int_value, "checkedIn": int_value}, "booked", "checkedIn")},
+            "items", "total", "day", "counts"),
         "AdminSession": {
             "allOf": [{"$ref": "#/components/schemas/SessionInput"}],
             "properties": {

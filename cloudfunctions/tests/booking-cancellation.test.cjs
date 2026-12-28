@@ -92,7 +92,7 @@ test('自主取消三次后拦截第四次，同请求重放只扣一次，工�
   assert.equal(detail.actions.cancel,false)
   assert.equal(detail.cancelRemaining,0)
   assert.equal(ok(await student('getSlot',slotId)).remaining,0)
-  const anotherSlot=await slot(await round(),Date.now()+120*minute)
+  const anotherSlot=await slot(await round(),Date.now()+240*minute)
   const anotherBooking=ok(await reserve(student,anotherSlot))
   await db.query("UPDATE fitness.sessions SET booking_deadline=statement_timestamp()-interval '1 minute' WHERE id=$1",[anotherSlot])
   assert.equal(ok(await student('getSlot',anotherSlot)).status,'closed')
@@ -168,7 +168,7 @@ test('停办仅取消选中场次待签到预约，学校消息通知本人自�
   const {db,login,round,slot}=await setup(t)
   const admin=await login('cancel-admin',true),student=await login('affected'),peer=await login('signed')
   const firstRound=await round(),start=Date.now()+120*minute
-  const a=await slot(firstRound,start,2),b=await slot(await round(),start),other=await slot(firstRound,start)
+  const a=await slot(firstRound,start,2),b=await slot(await round(),start+60*minute),other=await slot(firstRound,start)
   const one=ok(await reserve(student,a)),two=ok(await reserve(student,b))
   const input={sessionIds:[a,b],reason:'场地维修'}
   const preview=()=>admin('previewEmergencyCancellation',input)

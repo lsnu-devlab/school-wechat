@@ -16,7 +16,7 @@ exports.run = async () => {
   const app={globalData:{}}; const navigated=[];
   global.getApp=()=>app;
   global.getCurrentPages=()=>[{route:'pages/sessions/sessions'}];
-  global.wx={...oldWx,navigateTo:input=>navigated.push(input.url),switchTab:input=>navigated.push(input.url),stopPullDownRefresh(){},showToast(){}};
+  global.wx={...oldWx,navigateTo:input=>navigated.push(input.url),switchTab:input=>navigated.push(input.url),stopPullDownRefresh(){},showToast(){},showModal(input){input.success({confirm:true})}};
   const saved={slots:appointmentService.getSlots,bookings:appointmentService.getBookings,reports:resultService.getReports,student:identityService.getStudent};
   try {
     const loginPage=component('../miniprogram/pages/account-login/account-login.ts');
@@ -58,6 +58,8 @@ exports.run = async () => {
     const booking={id:'active',slotId:slot.id,status:'reserved',actions:{reschedule:true,cancel:true,abandon:false}};
     appointmentService.getBookings=async()=>[booking];
     const sessions=component('../miniprogram/pages/sessions/sessions.ts');
+    app.globalData.retestReportId='report-test';
+    sessions.setData({retestReportId:'report-test'});
     await sessions.refresh();
     const originalRefresh=sessions.refresh;let shown;
     sessions.refresh=(...args)=>shown=originalRefresh(...args);
@@ -80,10 +82,11 @@ exports.run = async () => {
     app.globalData.bookingToChange='gone'; sessions.setData({bookingId:'gone'});
     appointmentService.getSlots=async()=>[slot]; await sessions.refresh(); assert.equal(sessions.data.bookingId,'');
     appointmentService.getSlots=async()=>[];
-    const emptySessions=component('../miniprogram/pages/sessions/sessions.ts');await emptySessions.refresh();
+    const emptySessions=component('../miniprogram/pages/sessions/sessions.ts');emptySessions.setData({retestReportId:'report-test'});await emptySessions.refresh();
     const refreshingEmpty=emptySessions.refresh(true);
     assert.equal(emptySessions.data.loading,false,'已加载的空列表刷新也不应退回整页 loading');
     await refreshingEmpty;
+    app.globalData.retestReportId='';
     const reports=await saved.reports(); resultService.getReports=async()=>reports;
     const results=component('../miniprogram/pages/results/results.ts'); await results.refresh();
     await results.selectReport({detail:{value:'1'}}); const selectedId=results.data.selected.id;

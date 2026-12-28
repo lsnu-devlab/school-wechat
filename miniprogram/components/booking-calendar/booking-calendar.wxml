@@ -11,7 +11,7 @@
     </view>
   </view>
   <view class="calendar-footer">
-    <view class="legend"><text class="available">可约</text><text class="full">约满</text><text class="paused">暂停</text></view>
+    <view class="legend"><text class="available">{{showCapacity ? '有余量' : '可约'}}</text><text class="full">约满</text><text class="paused">暂停</text></view>
     <view class="expand-control"><t-button variant="text" theme="primary" size="small" icon="{{expanded ? 'chevron-up' : 'chevron-down'}}" aria-expanded="{{expanded}}" bind:tap="toggleExpanded">{{expanded ? '收起月历' : '展开月历'}}</t-button></view>
   </view>
 </view>

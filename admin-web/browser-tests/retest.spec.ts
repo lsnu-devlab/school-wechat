@@ -26,16 +26,10 @@ test.beforeEach(async ({ page, request }) => {
 
 test('场次补测标记：表单开关回填保存后列表显示补测，无项目补测被拦截', async ({ page }) => {
   await openSidebar(page, '场次配置')
-  await page.getByRole('button', { name: '新建场次', exact: true }).click()
+  await page.getByRole('button', { name: '新建补考场次', exact: true }).click()
   const drawer = page.locator('.t-drawer').filter({ has: page.getByPlaceholder('如：秋季体测 · 第二批') })
   const title = drawer.getByPlaceholder('如：秋季体测 · 第二批')
-  // 只开补测、不开按项目预约：前端拦截并提示。
-  await title.fill('无项目补测场次')
-  await drawer.locator('.t-form__item').filter({ hasText: '补测场次' }).locator('.t-switch').click()
-  await drawer.getByRole('button', { name: '保存场次', exact: true }).click()
-  await expect(drawer.getByText('补测场次须开启按项目预约并设置项目名额')).toBeVisible()
-  // 正常：按项目预约 + 补测场次 + 项目名额 → 保存后列表显示「补测」标记。
-  await drawer.locator('.t-form__item').filter({ hasText: '按项目预约' }).locator('.t-switch').click()
+  // 补考入口默认开启项目预约和补测标记。
   await drawer.locator('.t-form__item').filter({ hasText: '所属校区' }).getByPlaceholder('请选择校区').click()
   await page.locator('.t-select-option').getByText('苏稽校区', { exact: true }).click()
   await drawer.locator('.project-item').filter({ hasText: '肺活量' }).locator('input').fill('2')
@@ -134,4 +128,53 @@ test('成绩导入按成绩类型显示缺测项目的填表规则', async ({ pa
   await page.locator('.kind-switch .t-switch').click()
   await expect(page.getByText('未测项目留空以保留原成绩', { exact: false })).toBeVisible()
   await expect(page.getByText('不留空、不补零。', { exact: false })).toHaveCount(0)
+})
+
+test('Web 配置一级总名额并为此大场次添加项目时段', async ({ page, request }) => {
+  const base = `http://127.0.0.1:${process.env.TEST_SQL_PORT || '5190'}`
+  const accessToken = await page.evaluate(() => JSON.parse(sessionStorage.getItem('fitness-cloudbase-session-v1')!).accessToken as string)
+  async function call(action: string, args: unknown[]) {
+    const response = await request.post(base + '/admin', { data: { action, args, accessToken } })
+    const payload = await response.json()
+    expect(payload.success, JSON.stringify(payload)).toBe(true)
+    return payload.data
+  }
+  const rounds = await call('getRounds', [])
+  const day = new Date(Date.now()+32*3600000).toISOString().slice(0,10)
+  const parent = await call('saveBookingWindow', [{ title:'早场总名额',roundId:rounds[0].id,campus:'苏稽校区',
+    startAt:day+'T09:00',endAt:day+'T12:00',bookingDeadline:day+'T08:00',capacity:5,state:'open' }])
+  await openSidebar(page, '场次配置')
+  await page.getByRole('button', {name:'管理一级场次'}).click()
+  const row=page.locator('tr').filter({hasText:'早场总名额'})
+  await expect(row).toContainText('0 / 5')
+  await row.getByRole('button',{name:'编辑'}).click()
+  const dialog=page.locator('.t-dialog:visible').filter({hasText:'编辑一级场次'})
+  await dialog.locator('.t-form__item').filter({hasText:'总名额'}).locator('input').fill('7')
+  await dialog.getByRole('button',{name:'保存',exact:true}).click()
+  await expect(row).toContainText('0 / 7')
+  await row.getByRole('button',{name:'添加项目时段'}).click()
+  const drawer=page.locator('.t-drawer').filter({has:page.getByPlaceholder('如：秋季体测 · 第二批')})
+  await expect(drawer.getByText(/早场总名额/)).toBeVisible()
+  await drawer.getByPlaceholder('如：秋季体测 · 第二批').fill('肺活量测试子时段')
+  await drawer.locator('.project-item').filter({hasText:'肺活量'}).locator('input').fill('3')
+  await drawer.getByRole('button',{name:'保存场次',exact:true}).click()
+  await expect(drawer).not.toHaveClass(/t-drawer--open/)
+  const {items}=await call('getSessionPage',[{page:1,pageSize:20,search:'肺活量测试子时段'}])
+  expect(items[0]).toMatchObject({bookingWindowId:parent.id,startTime:'09:00',endTime:'12:00',capacity:3})
+})
+
+test('普通预约、补考和一级入场名单入口',async({page})=>{
+ await openSidebar(page,'场次配置')
+ await page.getByRole('button',{name:'新建普通预约场次'}).click()
+ await expect(page.locator('.t-dialog:visible').getByText('新建一级场次',{exact:true})).toBeVisible()
+ await page.keyboard.press('Escape')
+ await page.getByRole('button',{name:'新建补考场次'}).click()
+ const drawer=page.locator('.t-drawer--open')
+ await expect(drawer.locator('.t-form__item').filter({hasText:'补测场次'}).locator('.t-switch')).toHaveClass(/t-is-checked/)
+ await expect(drawer.locator('.t-form__item').filter({hasText:'补测场次'}).locator('.t-switch')).toHaveClass(/t-is-disabled/)
+ await expect(drawer.locator('.t-form__item').filter({hasText:'按项目预约'}).locator('.t-switch')).toHaveClass(/t-is-checked/)
+ await page.keyboard.press('Escape')
+ await page.goto('/#bookings')
+ await page.getByRole('button',{name:'查看一级入场名单'}).click()
+ await expect(page.getByText('预约短码',{exact:true})).toBeVisible()
 })

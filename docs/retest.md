@@ -7,9 +7,9 @@
 1. **资格不按成绩卡**：所有人都有补考机会（不分分数、不再要求「单项<60」）。`ineligible` 只用于确实无法参加补考的情形：整份免测成绩、历史成绩未关联轮次。
 2. **补考只在专门的补测时段开放**：补测场次由电脑端场次表单的「补测场次」开关确定（`sessions.is_retest`）；其他时间段 / 普通场次不出现补考选项，也不能把补测报告带进普通场次预约。`getSlotBrowser({retestReportId})` 只返回补测场次；不传 `retestReportId` 只返回普通场次。
 3. **可报项目**：补测场次里开启的、本人性别适用的全部项目（不限于已有成绩的项目），按 #74 的 `session_items` 逐项占名额。
-4. **不限次数**：同一轮次、同一项目可多次预约不同补测场次；不返回 `attemptsUsed/attemptsLimit`（前端自动隐藏次数）。仅保留「同一时段唯一」（`bookings_active_student_session_uq`）。
+4. **不限次数**：补测无累计次数上限；同一轮次、同一项目已有尚未结束的有效补测预约时，须先取消原单，再约其他场次。不返回 `attemptsUsed/attemptsLimit`（前端自动隐藏次数）。同时检查所有有效预约的时间重叠，并保留「同一时段唯一」（`bookings_active_student_session_uq`）。
 5. **轮次归属**：补测场次挂**原成绩所在轮次**（`round_id`）；补测预约必须指向本人已发布原成绩，且该报告 `round_id` 与场次一致。
-6. **与原预约共存**：补测预约与原普通预约可共存（同轮同项目也可各有一条）；普通预约的「同轮同项目唯一 / 旧整场唯一」只统计普通预约（`retest_report_id IS NULL`），不被补测预约挡住。补测预约占补测场次的项目名额，可取消（释放名额）；**补测预约不支持改约**（取消后重约），普通预约也不能改到补测场次。
+6. **与原预约共存**：补测预约与原普通预约可共存（同轮同项目也可各有一条，预约时间须错开）；普通预约的「同轮同项目唯一 / 旧整场唯一」只统计普通预约（`retest_report_id IS NULL`），不被补测预约挡住。补测预约占补测场次的项目名额，可取消（释放名额）；**补测预约不支持改约**（取消后重约），普通预约也不能改到补测场次。
 7. **成绩覆盖**：补测成绩沿用成绩导入（`previewImport` / `confirmImport` 的 `kind:'retest'`）录入；**发布时**逐项覆盖同一学生同轮次最近一份已发布原成绩，按评分标准重新计总分/等级；发布后原成绩即新值，统计、学院报表、学生成绩列表/详情都读同一份权威报告。补测批次本身不生成独立成绩（发布后删除临时报告），不进入成绩列表/统计。补测导入仅填写实测项目，未填写项目保留原值和人工核分。
 8. **自动写修订历史**：每次覆盖写一条 `report_revisions`：`source='retest'`、`reason='补测覆盖（<补测批次名>）'`、`actor_id=发布人`、`occurred_at=发布时间`、`before_report` / `after_report` 全量快照（含每项值/分/状态与总分等级）。`getReportRevisions` 返回 `source:'retest'`；学院/学校可在「成绩覆盖记录」分页查询前后值、操作人、时间、原因。
 9. **不可撤回**：补测批次发布后不可撤回（`setPublished(...false)` 返回 `CONFLICT`）；更正走既有成绩修订（`reviseReport`）或重新导入补测并发布（再写一条覆盖修订）。
@@ -64,7 +64,7 @@
 - 补测场次（`isRetest`）：
   - 必须带 `retestReportId`，否则 `INVALID_ARGUMENT`「补考仅限补测场次，请从成绩页的补考入口预约」；
   - `getRetestReport(actor.studentId, reportId)` 校验归属、已发布、`kind<>'retest'`；不存在 → `INVALID_ARGUMENT`（原成绩不存在或尚未发布）；`source='exempt'` → `EXEMPT_STATE_CONFLICT`；`report.roundId !== target.roundId` → `SESSION_UNAVAILABLE`；
-  - 必须为项目模式场次；项目须在 `session_items` 开放、性别适用；不检查「本轮已预约同项目」（与原预约可共存，仅受同场次唯一约束 → `DUPLICATE_BOOKING`）；项目名额沿用 `projectAvailable`（满 → `ITEM_FULL`，整单失败）；
+  - 必须为项目模式场次；项目须在 `session_items` 开放、性别适用；拒绝同轮同项目已有有效补测预约、同场重复及时间重叠（`DUPLICATE_BOOKING`）；项目名额沿用 `projectAvailable`（满 → `ITEM_FULL`，整单失败）；
   - 写入 `bookings.retest_report_id`。
 - 普通场次带 `retestReportId` → `INVALID_ARGUMENT`「该场次不是补测场次，不能按补考预约」；普通场次的同轮同项目/旧整场互斥改为只看普通预约（`!retestReportId`）。
 - `rescheduleBooking`：对补测预约（`booking.retestReportId`）→ `BOOKING_STATE_CONFLICT`「补测预约不支持改约，请取消后重新预约」；目标是补测场次 → `SESSION_UNAVAILABLE`「补测场次仅从成绩页补考入口预约」。

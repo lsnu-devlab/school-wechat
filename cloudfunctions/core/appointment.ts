@@ -48,6 +48,11 @@ function projectAvailable(target: SessionRecord, now: number, codes: string[], u
   if (full.length) throw itemFull(full)
   return undefined
 }
+async function assertNoTimeConflict(tx: BookingTransaction, actor: StudentActor, target: SessionRecord, excludeId?: string) {
+  const bookingId = await tx.overlappingBooking(actor.studentId,target,excludeId)
+  if(bookingId) throw new BusinessError('DUPLICATE_BOOKING','这个时段与已有预约重叠，请查看原预约或选择其他时间',{bookingId})
+}
+
 function own(booking: BookingRecord | null, actor: StudentActor): BookingRecord {
   // 不向其他学生暴露该预约是否存在。
   if (!booking || booking.studentId !== actor.studentId) throw new BusinessError('NOT_FOUND', '预约不存在')
@@ -111,7 +116,8 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
             if (!projectMode) throw new BusinessError('SESSION_UNAVAILABLE', '补测场次按项目预约，请稍后重试')
             const codes = command.input.itemCodes
             if (!codes || !codes.length) throw new BusinessError('INVALID_ARGUMENT', '请选择预约项目')
-            if (active.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
+            const sameSlot=active.find(b=>b.sessionId===target.id)
+            if(sameSlot)throw new BusinessError('DUPLICATE_BOOKING','该时段已有有效预约，请查看原预约',{bookingId:sameSlot.id})
             const sex = await tx.studentSex(actor.studentId)
             if (sex !== 'male' && sex !== 'female') throw new BusinessError('INVALID_ARGUMENT', '学生档案缺少性别信息，请联系管理员')
             const offered = new Set(usage.map(item => item.itemCode))
@@ -120,27 +126,35 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
               if (!projectAppliesTo(code, sex)) throw new BusinessError('INVALID_ARGUMENT', '所选项目不面向你的性别开放')
               if (!offered.has(code)) throw new BusinessError('INVALID_ARGUMENT', '该场次未开放所选项目')
             }
+            const bookedCodes = new Map<string,string>()
+            for(const b of active) {
+              if(!b.retestReportId || (await session(tx,b.sessionId)).endAt<=now)continue
+              for(const code of await tx.getBookingItemCodes(b.id))bookedCodes.set(code,b.id)
+            }
+            const conflicts = codes.filter(code=>bookedCodes.has(code))
+            if(conflicts.length)throw new BusinessError('DUPLICATE_BOOKING',`本轮已预约补测：${itemNames(conflicts)}。请查看或取消原预约。`,{bookingId:bookedCodes.get(conflicts[0])})
             backfillAt = projectAvailable(target, now, codes, usage)
           } else if (!projectMode) {
             // 旧整场场次：沿用「每轮一条有效预约」。补测预约（#76）与普通预约可共存，不计入这里的重复判断。
             if (command.input.itemCodes !== undefined) throw new BusinessError('INVALID_ARGUMENT', '该场次不按项目预约，请重新选择')
             const normalActive = active.filter(b => !b.retestReportId)
-            if (normalActive.length) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有有效预约，请改约')
+            if (normalActive.length) throw new BusinessError('DUPLICATE_BOOKING','本轮已有预约，请先改约或取消。',{bookingId:normalActive[0].id})
             backfillAt = await available(tx, target, now)
           } else {
             const codes = command.input.itemCodes
             if (!codes || !codes.length) throw new BusinessError('INVALID_ARGUMENT', '请选择预约项目')
             // 补测预约与普通预约可共存：普通预约的同轮同项目/旧整场互斥只看普通预约。
             const normalActive = active.filter(b => !b.retestReportId)
-            const bookedCodes = new Set<string>()
-            let legacyActive = false
+            const bookedCodes = new Map<string,string>()
+            let legacyBookingId = ''
             for (const b of normalActive) {
               const owned = await tx.getBookingItemCodes(b.id)
-              if (!owned.length) legacyActive = true
-              for (const code of owned) bookedCodes.add(code)
+              if (!owned.length) legacyBookingId ||= b.id
+              for (const code of owned) bookedCodes.set(code,b.id)
             }
-            if (legacyActive) throw new BusinessError('DUPLICATE_BOOKING', '本轮已有整场预约，请先取消或改约')
-            if (normalActive.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有有效预约，请查看我的预约')
+            if(legacyBookingId)throw new BusinessError('DUPLICATE_BOOKING','本轮已有整场预约，请先改约或取消。',{bookingId:legacyBookingId})
+            const sameSlot=normalActive.find(b=>b.sessionId===target.id)
+            if(sameSlot)throw new BusinessError('DUPLICATE_BOOKING','该时段已有有效预约，请查看原预约。',{bookingId:sameSlot.id})
             const sex = await tx.studentSex(actor.studentId)
             if (sex !== 'male' && sex !== 'female') throw new BusinessError('INVALID_ARGUMENT', '学生档案缺少性别信息，请联系管理员')
             const offered = new Set(usage.map(item => item.itemCode))
@@ -150,9 +164,10 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
               if (!offered.has(code)) throw new BusinessError('INVALID_ARGUMENT', '该场次未开放所选项目')
             }
             const conflicts = codes.filter(code => bookedCodes.has(code))
-            if (conflicts.length) throw new BusinessError('DUPLICATE_BOOKING', `本轮已预约：${itemNames(conflicts)}`)
+            if(conflicts.length)throw new BusinessError('DUPLICATE_BOOKING',`本轮已预约：${itemNames(conflicts)}。请先改约或取消。`,{bookingId:bookedCodes.get(conflicts[0])})
             backfillAt = projectAvailable(target, now, codes, usage)
           }
+          await assertNoTimeConflict(tx,actor,target)
           const issued = issuer.credential()
           credential = issued.value
           booking = {
@@ -197,6 +212,8 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
               await tx.assertEligible(actor.studentId, target.id)
               // 补测预约不支持改约（补测只从成绩页补考入口按原成绩预约）；普通预约也不能改到补测场次。
               if (booking.retestReportId) throw new BusinessError('BOOKING_STATE_CONFLICT', '补测预约不支持改约，请取消后重新预约')
+              if (target.bookingWindowId!==original.bookingWindowId)
+                throw new BusinessError('SESSION_UNAVAILABLE','请在原一级场次内改约')
               if (target.isRetest) throw new BusinessError('SESSION_UNAVAILABLE', '补测场次仅从成绩页补考入口预约')
               if (target.id === original.id || target.roundId !== booking.roundId) throw new BusinessError('SESSION_UNAVAILABLE', '请选择本轮其他场次')
               if (await tx.hasApprovedExemption(actor.studentId, target.roundId)) throw new BusinessError('EXEMPT_STATE_CONFLICT', '本轮已通过免测，无需预约')
@@ -211,12 +228,14 @@ export function createAppointmentCore(store: BookingStore, issuer: Issuer) {
                 const missing = itemCodes.filter(code => !offered.has(code))
                 if (missing.length) throw new BusinessError('SESSION_UNAVAILABLE', `目标场次未开放：${itemNames(missing)}，请选择其他场次`)
                 const others = (await tx.findActiveBookings(actor.studentId, target.roundId)).filter(b => b.id !== booking.id)
-                if (others.some(b => b.sessionId === target.id)) throw new BusinessError('DUPLICATE_BOOKING', '该时段已有其他预约，请选择其他场次')
+                const sameSlot=others.find(b=>b.sessionId===target.id)
+                if(sameSlot)throw new BusinessError('DUPLICATE_BOOKING','该时段已有其他预约，请选择其他场次。',{bookingId:sameSlot.id})
                 backfillAt = projectAvailable(target, now, itemCodes, usage)
               } else {
                 if (projectMode) throw new BusinessError('SESSION_UNAVAILABLE', '请选择整场预约的场次')
                 backfillAt = await available(tx, target, now)
               }
+              await assertNoTimeConflict(tx,actor,target,booking.id)
               const issued = issuer.credential()
               credential = issued.value
               booking = { ...booking, sessionId: target.id, credentialHash: issued.hash, backfillAt }

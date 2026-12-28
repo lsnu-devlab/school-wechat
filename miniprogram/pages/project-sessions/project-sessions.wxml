@@ -1,0 +1,63 @@
+<impersonation-banner id="impersonation-banner" />
+<view class="booking-page">
+  <view wx:if="{{showFallbackBack}}" class="project-heading">
+    <t-button wx:if="{{showFallbackBack}}" size="small" variant="text" icon="chevron-left" id="project-back" bind:tap="back">返回</t-button>
+  </view>
+  <view wx:if="{{!windowId && (!bookingId || months.first !== months.last || calendar.length > 1)}}" class="date-card">
+    <booking-calendar show-capacity="{{true}}" slots="{{calendar}}" months="{{months}}" selected="{{date}}" bind:select="selectDate" bind:monthchange="changeMonth" />
+  </view>
+  <view wx:if="{{projectList}}" class="schedule">
+    <page-state loading="{{loading}}" error="{{error}}" empty="{{!projects.length}}" empty-text="该场次暂无项目时段" bind:retry="refresh">
+      <view class="table-header project-grid"><text>体测项目</text><text>时段数</text><text>操作</text></view>
+      <view class="table-row project-grid project-entry" wx:for="{{projects}}" wx:key="code" data-code="{{item.code}}" bind:tap="openProject" aria-role="button">
+        <text class="table-name">{{item.name}}</text><text class="table-count">{{item.slotCount}}</text><text class="table-link">查时段 <t-icon name="chevron-right" size="24rpx" /></text>
+      </view>
+    </page-state>
+  </view>
+  <view wx:else class="schedule {{windowId || bookingId ? 'window-times' : ''}}">
+    <view wx:if="{{(windowId || bookingId) && date && slots.length && !loading && !error}}" class="time-context">
+      <text>{{date}}</text><view wx:if="{{venue}}"><t-icon name="location" size="26rpx" /> {{venue}}</view>
+    </view>
+    <t-tabs wx:if="{{!windowId && !bookingId}}" value="{{period}}" theme="tag" space-evenly bind:change="selectPeriod">
+      <t-tab-panel value="all" label="全部时段" />
+      <t-tab-panel value="am" label="上午" />
+      <t-tab-panel value="pm" label="下午" />
+    </t-tabs>
+    <page-state loading="{{loading}}" error="{{error}}" empty="{{!slots.length}}" empty-text="暂无可显示的测试时段" bind:retry="refresh">
+      <block wx:if="{{windowId || bookingId}}">
+        <view class="table-header time-grid"><text>测试时段</text><text>余量 / 状态</text><text>操作</text></view>
+        <view class="table-row time-grid {{item.unavailable ? 'unavailable-row' : ''}}" wx:for="{{slots}}" wx:key="id">
+          <view>
+            <text class="table-name">{{item.time}}</text>
+            <view wx:if="{{!venue}}" class="table-venue">{{item.items[0].venue}}</view>
+          </view>
+          <text wx:if="{{item.activeBookingId}}" class="table-available">已预约</text>
+          <text wx:elif="{{item.unavailable}}" class="table-venue">不可预约</text>
+          <text wx:elif="{{item.status === 'open'}}" class="table-available">{{item.remaining}} 名</text>
+          <text wx:else class="table-venue">{{item.statusText}}</text>
+          <view class="table-action" data-id="{{item.id}}" bind:tap="selectSlot" aria-role="button" aria-disabled="{{!item.tableAction}}">{{item.tableAction || '—'}}</view>
+        </view>
+      </block>
+      <block wx:else>
+      <view class="slot-card {{item.unavailable ? 'unavailable-row' : ''}}" wx:for="{{slots}}" wx:key="id">
+        <view class="slot-row">
+          <view class="slot-info">
+            <view class="slot-time">{{item.time}}</view>
+            <view wx:if="{{!venue}}" class="slot-location"><t-icon name="location" size="26rpx" /> {{item.items[0].venue}}</view>
+            <view wx:if="{{item.activeBookingId || item.blockReason}}" class="slot-unavailable">{{item.activeBookingId ? '已预约' : '不可预约'}}</view>
+            <view wx:elif="{{item.status === 'open'}}" class="slot-remaining">剩余 {{item.remaining}} 个名额</view>
+            <view wx:else class="slot-unavailable">{{item.statusText}}</view>
+          </view>
+          <t-button class="slot-reserve" size="small" theme="primary" shape="round" data-id="{{item.id}}" bind:tap="selectSlot"
+            disabled="{{item.unavailable}}">{{item.activeBookingId ? '查看' : item.unavailable ? '不可预约' : item.backfill ? '补位' : '预约'}}</t-button>
+        </view>
+      </view>
+      </block>
+    </page-state>
+    <view wx:if="{{!windowId && total > pageSize}}" class="row">
+      <t-button size="small" disabled="{{loading || page <= 1}}" bind:tap="previous">上一页</t-button>
+      <text>第 {{page}} 页</text>
+      <t-button size="small" disabled="{{loading || page * pageSize >= total}}" bind:tap="next">下一页</t-button>
+    </view>
+  </view>
+</view>

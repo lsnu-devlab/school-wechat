@@ -3,6 +3,8 @@ import RefreshButton from '../components/RefreshButton.vue'
 defineOptions({ name: 'BookingsPage' })
 import { computed, onActivated, onDeactivated, onBeforeUnmount, ref, watch } from 'vue'
 import { DownloadIcon } from 'tdesign-icons-vue-next'
+import { callCloud } from '../services/cloud-client'
+import { formatShanghaiDateTime } from '../../../miniprogram/utils/booking-view'
 import { adminService } from '../services/admin'
 import { campusFilter } from '../composables/campus-filter'
 import { schoolAccess } from '../services/auth'
@@ -18,6 +20,10 @@ import { useResource, useMutation } from '../composables/resource'
 import { downloadCsv } from '../utils/files'
 import ResourceError from '../components/ResourceError.vue'
 defineEmits<{ navigate: [value: string] }>()
+const admissionView=ref(false),admissionPage=ref(1)
+type Admission={id:string;name:string;studentNo:string;college:string;className:string;title:string;campus:string;startAt:string;endAt:string;status:string}
+const admissions=useResource(()=>callCloud<{items:Admission[];total:number}>('admin','getWindowAdmissions',[{page:admissionPage.value,pageSize:20,search:search.value.trim(),...(campusFilter.value?{campus:campusFilter.value}:{})}]),{items:[] as Admission[],total:0})
+function switchAdmission(){admissionView.value=!admissionView.value;admissionPage.value=1;if(admissionView.value)void admissions.refresh();else void refresh()}
 const search = ref(''),
   sessionId = ref('all'),
   itemCode = ref('all'),
@@ -60,6 +66,7 @@ async function loadOptions(page=1){if(optionLoading.value)return;optionPage.valu
 function openOptions(){optionVisible.value=true;void loadOptions(1)}
 function chooseSession(row:AdminSession|null){sessionId.value=row?.id||'all';selectedSessionLabel.value=row?row.date+' '+row.startTime+' '+row.title:'全部场次';optionVisible.value=false;filterChanged()}
 watch(campusFilter,()=>{
+  if(admissionView.value){admissionPage.value=1;void admissions.refresh();return}
   cancelSearch()
   chooseSession(null)
 })
@@ -114,13 +121,13 @@ async function exportRows() {
       session?.startTime + '–' + session?.endTime,
       session?.location,
       itemText(item),
-      ...(schoolAccess.value ? [item.credential] : []),
+      ...(schoolAccess.value ? [item.id.replace(/-/g,'').slice(0,10).toUpperCase()] : []),
       bookingStatusText(item),
     ]}),
   ])
  })
 }
-onActivated(refresh)
+onActivated(() => { if (admissionView.value) void admissions.refresh(); else void refresh() })
 </script>
 <template>
   <div class="page-heading">
@@ -128,13 +135,23 @@ onActivated(refresh)
       <h1>预约查询</h1>
       <p class="subtitle">{{ schoolAccess ? '按场次、项目和签到状态核对名单，扫码签到请使用手机工作台' : '查看本院及本校区预约名单（不显示预约码），可按项目和签到状态筛选' }}</p>
     </div>
-    <t-button variant="outline" :disabled="!list.length || busy" :loading="busy" @click="exportRows"
+    <t-button v-if="!admissionView" variant="outline" :disabled="!list.length || busy" :loading="busy" @click="exportRows"
       ><template #icon><DownloadIcon /></template>导出当前名单</t-button
     >
   </div>
   <ResourceError :error="error" @retry="refresh" />
   <t-alert v-if="actionError" theme="error" :message="actionError" />
-  <section class="panel">
+  <t-button v-if="schoolAccess" variant="outline" @click="switchAdmission">{{ admissionView ? '查看项目预约' : '查看一级入场名单' }}</t-button>
+  <section v-if="admissionView" class="panel">
+    <div class="toolbar"><t-input v-model="search" placeholder="搜索姓名、学号或预约短码" @enter="admissionPage=1;admissions.refresh()" /><t-button @click="admissionPage=1;admissions.refresh()">查询</t-button></div>
+    <ResourceError :error="admissions.error.value" @retry="admissions.refresh" />
+    <t-table row-key="id" :data="admissions.data.value.items" :loading="admissions.loading.value" :columns="[{colKey:'name',title:'姓名'},{colKey:'studentNo',title:'学号'},{colKey:'college',title:'学院'},{colKey:'title',title:'一级场次'},{colKey:'campus',title:'校区'},{colKey:'time',title:'日期 / 时段'},{colKey:'number',title:'预约短码'},{colKey:'status',title:'状态'}]">
+      <template #time="{row}">{{formatShanghaiDateTime(row.startAt)}}–{{formatShanghaiDateTime(row.endAt).slice(-5)}}</template>
+      <template #number="{row}">{{row.id.replace(/-/g,'').slice(0,10).toUpperCase()}}</template>
+    </t-table>
+    <t-pagination v-model:current="admissionPage" :page-size="20" :total="admissions.data.value.total" :show-page-size="false" @change="admissions.refresh" />
+  </section>
+  <section v-else class="panel">
     <div class="toolbar">
       <t-input
         v-model="search"
@@ -190,6 +207,7 @@ onActivated(refresh)
           </div>
           <span v-else-if="row.itemCode">{{ row.itemName || row.itemCode }}</span>
           <span v-else class="muted">整场</span></template
+        ><template #credential="{ row }">{{ row.id.replace(/-/g,'').slice(0,10).toUpperCase() }}</template>
         ><template #status="{ row }"
           ><t-tag
             variant="light"

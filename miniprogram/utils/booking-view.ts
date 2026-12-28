@@ -15,11 +15,12 @@ export function toDateKey(timestamp: number): string {
   const date = new Date(timestamp)
   return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
 }
-export function dateAvailability(slots: Pick<TestSlot,'date'|'status'|'remaining'>[]): Record<string, {label:string;tone:string}> {
+export function dateAvailability(slots: (Pick<TestSlot,'date'|'status'|'remaining'> & {reserved?:boolean})[]): Record<string, {label:string;tone:string}> {
   const result: Record<string,{label:string;tone:string}> = {}
   for (const date of [...new Set(slots.map(slot=>slot.date))]) {
     const rows=slots.filter(slot=>slot.date===date)
-    result[date]=rows.some(slot=>slot.status==='open' && slot.remaining>0) ? {label:'可约',tone:'available'}
+    result[date]=rows.some(slot=>slot.reserved) ? {label:'已预约',tone:'held'}
+      : rows.some(slot=>slot.status==='open' && slot.remaining>0) ? {label:'可约',tone:'available'}
       : rows.every(slot=>slot.status==='paused') ? {label:'暂停',tone:'paused'}
       : rows.some(slot=>slot.status==='full' || (slot.status==='open' && slot.remaining<=0)) ? {label:'约满',tone:'full'}
       : rows.some(slot=>slot.status==='paused') ? {label:'暂停',tone:'paused'} : {label:'截止',tone:'closed'}

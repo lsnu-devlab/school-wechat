@@ -19,7 +19,7 @@ function fixture() {
   })
   const store = createMemoryStore([
     session('s1'), session('s2'), session('full'), session('paused', {state: 'paused'}),
-    session('r2slot', {roundId: 'r2'}),
+    session('r2slot', {roundId: 'r2', startAt: 2000, endAt: 3000}),
   ], () => time)
   const issuer = {
     id: randomUUID,

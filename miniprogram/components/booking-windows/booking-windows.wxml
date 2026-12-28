@@ -1,0 +1,48 @@
+<view wx:if="{{!reservedOnly && changing}}" class="row">选择新的一级场次<t-button size="small" variant="text" bind:tap="stopChange">退出改约</t-button></view>
+<view wx:if="{{!reservedOnly && date}}" class="calendar-card">
+  <booking-calendar slots="{{calendar}}" selected="{{date}}" months="{{months}}" bind:select="selectDate" bind:monthchange="changeMonth" />
+</view>
+<view wx:if="{{!reservedOnly || items.length || error}}" class="window-card">
+  <view class="heading">
+    <view class="title">{{reservedOnly ? '已预约场次' : '选择时段'}}</view>
+    <text wx:if="{{!reservedOnly && date}}" class="muted">{{date}}</text>
+  </view>
+  <t-tabs wx:if="{{!reservedOnly && date}}" value="{{period}}" theme="tag" space-evenly bind:change="selectPeriod">
+    <t-tab-panel value="all" label="全部时段" /><t-tab-panel value="am" label="上午" /><t-tab-panel value="pm" label="下午" />
+  </t-tabs>
+  <view wx:if="{{error}}" class="row">
+    <text>{{error}}</text><t-button size="small" variant="text" bind:tap="refresh">重试</t-button>
+  </view>
+  <view wx:if="{{!reservedOnly && !items.length && !error}}" class="row">{{loading ? '正在加载场次…' : (calendar.length ? '当前筛选暂无场次' : '暂无体测场次')}}</view>
+  <block wx:if="{{reservedOnly}}">
+    <view class="held-table-head held-table"><text>已约场次</text><text>日期 / 时段</text><text>操作</text></view>
+    <view class="held-table" wx:for="{{items}}" wx:key="id">
+      <text>{{item.title}}</text>
+      <view>{{item.date}}<view class="held-time">{{item.time}}</view></view>
+      <view class="held-actions">
+        <view data-id="{{item.id}}" bind:tap="viewReservation" aria-role="button">查看</view>
+        <view data-id="{{item.id}}" bind:tap="choose" aria-role="button">选项目</view>
+        <view wx:if="{{item.canCancel}}" data-id="{{item.id}}" bind:tap="askCancel" aria-role="button">取消</view>
+      </view>
+    </view>
+  </block>
+  <block wx:else>
+  <view class="window-row {{item.reserved ? 'held-row' : !item.canReserve ? 'unavailable-row' : ''}}" wx:for="{{items}}" wx:key="id">
+    <view class="window-name">{{item.title}}</view>
+    <view class="copy">
+      <view class="time">{{item.time}}</view>
+      <view>{{item.campus}}</view>
+      <view wx:if="{{reservedOnly}}">{{item.date}}</view>
+      <view wx:if="{{item.reserved}}" class="held-status">已预约</view>
+      <view wx:elif="{{!item.canReserve}}">不可预约</view>
+      <view wx:elif="{{item.canReserve}}" class="remaining">剩余 {{item.remaining}} 个名额</view>
+    </view>
+    <view class="window-actions">
+      <t-button class="reserve-window" custom-style="width:100%;margin:0;padding:0 12rpx;box-sizing:border-box;" size="small" theme="primary" shape="round" disabled="{{busy || (changing && item.reserved) || (!item.reserved && !item.canReserve && !(changing && item.blockedWindowId))}}" data-id="{{item.id}}" bind:tap="choose">{{item.reserved ? '继续选项目' : item.canReserve ? '预约' : '不可预约'}}</t-button>
+      <t-button wx:if="{{reservedOnly && item.canCancel}}" size="small" variant="text" disabled="{{busy}}" data-id="{{item.id}}" bind:tap="askCancel">取消</t-button>
+    </view>
+  </view>
+  </block>
+  <view wx:if="{{total>20}}" class="row"><t-button size="small" disabled="{{loading || page<=1}}" bind:tap="previous">上一页</t-button><text>第 {{page}} 页</text><t-button size="small" disabled="{{loading || page*20>=total}}" bind:tap="next">下一页</t-button></view>
+</view>
+<t-dialog id="window-confirm" visible="{{!!choice}}" title="{{cancelling ? '取消大场次预约？' : '预约大场次？'}}" content="{{choice.title + ' · ' + choice.date + ' ' + choice.time}}" confirm-btn="{{busy ? '处理中…' : '确认'}}" cancel-btn="返回" bind:confirm="confirm" bind:cancel="dismiss" />

@@ -17,6 +17,7 @@ exports.run = async () => {
   const oldWx = global.wx;
   global.wx = { ...oldWx, redirectTo: input => redirected.push(input.url), showToast() {} };
   const sessions = page('../miniprogram/pages/sessions/sessions.ts');
+  sessions.setData({retestReportId:'report-test'});
   await sessions.refresh();
   if(sessions.data.dates.length<2)await sessions.changeMonth({detail:{month:sessions.data.calendarMonths.last}});
   assert(sessions.data.dates.length > 1);
@@ -57,7 +58,7 @@ exports.run = async () => {
   scoreCard.showStandard({currentTarget:{dataset:{id:'sprint'}}});
   assert(scoreCard.data.popup); assert(scoreCard.data.selected.standards.length);
   scoreCard.close(); assert.equal(scoreCard.data.popup,false);
-  // 上一轮的有效预约不应拦住下一轮；同轮的其他场次仍回到原预约。
+  // 历史整场只能从原单进入改约，改约目标按原轮次过滤。
   const selected=[];
   global.wx.navigateTo=input=>selected.push(input.url);
   const multiRound=page('../miniprogram/pages/sessions/sessions.ts');
@@ -68,12 +69,6 @@ exports.run = async () => {
       {...slot,id:'same-round-session',roundId:'round-old'},
       {...slot,id:'next-session',roundId:'round-next'},
     ];
-    appointmentService.getBookings=async()=>[{id:'old-booking',slotId:'old-session',status:'checked_in',actions:{reschedule:false}}];
-    await multiRound.refresh();
-    multiRound.selectSlot({currentTarget:{dataset:{id:'next-session'}}});
-    assert.equal(selected.pop(),'/pages/booking-confirm/booking-confirm?id=next-session');
-    multiRound.selectSlot({currentTarget:{dataset:{id:'same-round-session'}}});
-    assert.equal(selected.pop(),'/pages/booking-detail/booking-detail?id=old-booking');
     appointmentService.getBookings=async()=>[
       {id:'next-booking',slotId:'next-session',status:'reserved',actions:{reschedule:true}},
       {id:'old-booking',slotId:'old-session',status:'reserved',actions:{reschedule:true}},
@@ -86,7 +81,8 @@ exports.run = async () => {
     multiRound.selectSlot({currentTarget:{dataset:{id:'same-round-session'}}});
     assert.equal(selected.pop(),'/pages/booking-confirm/booking-confirm?id=same-round-session&bookingId=old-booking');
     multiRound.stopChange();await multiRound.refresh();
-    assert(multiRound.data.slots.some(s=>s.roundId==='round-next'),'退出改约恢复全部轮次');
+    assert.equal(multiRound.data.bookingId,'','退出改约恢复两级预约首页');
+    multiRound.selectSlot({currentTarget:{dataset:{id:'same-round-session'}}});assert.equal(selected.length,0);
   } finally {appointmentService.getSlots=oldSlots;appointmentService.getBookings=oldBookings;}
   const oldSlot=appointmentService.getSlot;
   try {

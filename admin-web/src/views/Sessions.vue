@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import BookingWindows from '../components/BookingWindows.vue'
+import type { BookingWindow } from '../../../shared/booking-windows'
+import { formatShanghaiDateTime } from '../../../miniprogram/utils/booking-view'
 import EmergencyCancellation from '../components/EmergencyCancellation.vue'
 import RefreshButton from '../components/RefreshButton.vue'
 import { onDeactivated } from 'vue'
@@ -7,7 +10,7 @@ onDeactivated(() => {
   change.value = null
 })
 defineOptions({ name: 'SessionsPage' })
-import { computed, onActivated, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onActivated, reactive, ref, watch } from 'vue'
 import { AddIcon } from 'tdesign-icons-vue-next'
 import { managementService } from '../services/management'
 import { adminService } from '../services/admin'
@@ -26,8 +29,12 @@ import ResourceError from '../components/ResourceError.vue'
 import { emergencyCancellationSessionLimit } from '../../../shared/booking'
 
 defineEmits<{ navigate: [value: string] }>()
+const showBookingWindows=ref(false)
+const windowManager=ref<InstanceType<typeof BookingWindows>|null>(null)
+async function openNewWindow(){showBookingWindows.value=true;await nextTick();windowManager.value?.open()}
+const parentWindow=ref<BookingWindow|null>(null)
 const current=ref(1)
-const {data,loading,error,refresh}=useResource(()=>managementService.getSessionPage({page:current.value,pageSize:20,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),...(campusFilter.value?{campus:campusFilter.value}:{})}),{items:[] as AdminSession[],total:0})
+const {data,loading,error,refresh}=useResource(()=>managementService.getSessionPage({page:current.value,pageSize:20,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),...(sessionKind.value==='all'?{}:{isRetest:sessionKind.value==='retest'}),...(campusFilter.value?{campus:campusFilter.value}:{})}),{items:[] as AdminSession[],total:0})
 const {data:rounds,error:roundError,refresh:refreshRounds}=useResource(()=>managementService.getRounds(),[] as import('../services/management').Round[])
 const {data:colleges,error:collegeError,refresh:refreshColleges}=useResource(()=>managementService.getColleges(),[] as import('../../../shared/colleges').College[])
 const windowVisible=ref(false),windowForm=reactive({id:'',version:1,opens:'',closes:'',reviewUntil:''})
@@ -41,6 +48,7 @@ function onCampus(value: unknown) {
 }
 const search = ref(''),
   state = ref('all'),
+  sessionKind = ref('all'),
   date = ref(''),
   drawer = ref(false),
   editing = ref<AdminSession | null>(null),
@@ -50,7 +58,7 @@ function initial(): SessionInput {
   d.setDate(d.getDate() + 1)
   const date = toDateKey(d.getTime())
   return {
-    collegeIds:[],collegeYears:[],bookingOpenAt:null,
+    collegeIds:[],collegeYears:[],bookingOpenAt:null,bookingWindowId:'',
     roundId: rounds.value.length===1?rounds.value[0]!.id:'',
     cancelUntil:date+' 13:00',
     title: '',
@@ -70,6 +78,8 @@ const form = reactive(initial())
 const projectMode = ref(false)
 // 补测场次（#76）：补考只在专门补测时段/补测场次开放，须按项目设置名额；其他场次不开放补考选项。
 const retestMode = ref(false)
+const creatingRetest = ref(false)
+function openRetest(){open();creatingRetest.value=true;projectMode.value=true;retestMode.value=true}
 const itemCaps = reactive<Record<string, number | undefined>>({})
 const projectGroups = computed(() => {
   if (form.campus === '苏稽校区') {
@@ -98,7 +108,7 @@ async function selectAllFiltered(){
   if(!campusFilter.value||selectingAll.value)return
   const version=++selectionVersion
   const pageSize=100
-  const query={pageSize,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),campus:campusFilter.value}
+  const query={pageSize,search:search.value,...(state.value==='all'?{}:{state:state.value}),...(date.value?{date:date.value}:{}),...(sessionKind.value==='all'?{}:{isRetest:sessionKind.value==='retest'}),campus:campusFilter.value}
   selectingAll.value=true;selectAllError.value=''
   try{
     const first=await managementService.getSessionPage({...query,page:1})
@@ -134,6 +144,8 @@ const columns = [
   { colKey: 'actions', title: '操作', width: 195, fixed: 'right' as const },
 ]
 function open(session?: AdminSession) {
+  creatingRetest.value=false
+  parentWindow.value=null
   void refreshColleges()
   editing.value = session || null
   for (const row of BOOKING_PROJECTS) itemCaps[row.code] = undefined
@@ -156,10 +168,21 @@ function open(session?: AdminSession) {
   actionError.value = ''
   drawer.value = true
 }
+function addProjectSlot(window:BookingWindow) {
+  open()
+  parentWindow.value=window
+  projectMode.value=true
+  const start=formatShanghaiDateTime(window.startAt),end=formatShanghaiDateTime(window.endAt)
+  Object.assign(form,{ bookingWindowId:window.id, roundId:window.roundId, campus:window.campus,
+    date:start.slice(0,10),startTime:start.slice(-5),endTime:end.slice(-5),location:isCampus(window.campus)?campusVenue(window.campus):'',
+    bookingDeadline:formatShanghaiDateTime(window.bookingDeadline),cancelUntil:formatShanghaiDateTime(window.bookingDeadline) })
+}
+const childCodes=computed(()=>BOOKING_PROJECTS.filter(row=>Number(itemCaps[row.code])>0))
 async function save() {
   const items = projectMode.value
     ? BOOKING_PROJECTS.filter(row => Number(itemCaps[row.code]) > 0).map(row => ({ itemCode: row.code, capacity: Number(itemCaps[row.code]) }))
     : []
+  if (form.bookingWindowId && (items.length!==1||retestMode.value)) { actionError.value = '请为子时段设置一个普通项目及其名额'; return }
   if (projectMode.value && !items.length) { actionError.value = '请至少为一个项目填写名额'; return }
   if (projectMode.value && itemTotal.value > 1000) { actionError.value = '各项目名额合计不能超过 1000'; return }
   if (retestMode.value && !projectMode.value) { actionError.value = '补测场次须开启按项目预约并设置项目名额'; return }
@@ -219,12 +242,15 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
     <div class="heading-actions">
       <t-button variant="outline" :disabled="!campusFilter||selectingAll" :loading="selectingAll" @click="selectAllFiltered">全选当前筛选结果</t-button>
       <EmergencyCancellation :sessions="selectedSessionRows" :campus="campusFilter" @done="emergencyDone"/>
+      <t-button variant="outline" @click="showBookingWindows=!showBookingWindows">{{ showBookingWindows ? '收起一级场次' : '管理一级场次' }}</t-button>
       <t-button variant="outline" @click="roundVisible=true;actionError=''">新建轮次</t-button>
-      <t-button theme="primary" @click="open()">
-        <template #icon><AddIcon /></template>新建场次
+      <t-button variant="outline" @click="openRetest()">新建补考场次</t-button>
+      <t-button theme="primary" @click="openNewWindow()">
+        <template #icon><AddIcon /></template>新建普通预约场次
       </t-button>
     </div>
   </div>
+  <BookingWindows ref="windowManager" v-if="showBookingWindows" :rounds="rounds" @add-child="addProjectSlot" />
   <ResourceError :error="collegeError" @retry="refreshColleges"/><ResourceError :error="roundError" @retry="refreshRounds" /><ResourceError :error="error" @retry="refresh" /><t-alert v-if="selectAllError" theme="error" :message="selectAllError"/>
   <section class="panel">
     <div class="toolbar">
@@ -240,7 +266,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
         placeholder="选择测试日期"
         clearable
         @change="filterChanged"
-      /><t-select v-model="state" @change="filterChanged"
+      /><t-select v-model="sessionKind" @change="filterChanged"><t-option value="all" label="全部场次类型" /><t-option value="normal" label="普通场次" /><t-option value="retest" label="补考场次" /></t-select><t-select v-model="state" @change="filterChanged"
         ><t-option value="all" label="全部状态" /><t-option
           v-for="(label, value) in stateText"
           :key="value"
@@ -334,8 +360,11 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
       theme="error"
       :message="actionError"
       style="margin-bottom: 20px"
-    /><t-form label-align="top" @submit="save"
-      ><t-form-item label="测试轮次" required-mark><t-select v-model="form.roundId" :disabled="!!editing" placeholder="请选择测试轮次"><t-option v-for="r in rounds" :key="r.id" :value="r.id" :label="r.name+' · '+r.academicYear+'（第'+r.sequence+'次）'"/></t-select></t-form-item><t-form-item label="场次名称" required-mark
+    />
+    <t-alert v-if="parentWindow" theme="info"
+      :message="parentWindow.title + ' · ' + formatShanghaiDateTime(parentWindow.startAt) + '–' + formatShanghaiDateTime(parentWindow.endAt).slice(-5)" />
+    <t-form label-align="top" @submit="save"
+      ><t-form-item label="测试轮次" required-mark><t-select v-model="form.roundId" :disabled="!!editing || !!form.bookingWindowId" placeholder="请选择测试轮次"><t-option v-for="r in rounds" :key="r.id" :value="r.id" :label="r.name+' · '+r.academicYear+'（第'+r.sequence+'次）'"/></t-select></t-form-item><t-form-item label="场次名称" required-mark
         ><t-input
           v-model="form.title"
           :maxlength="50"
@@ -371,7 +400,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
         /></t-form-item>
       </div>
       <t-form-item label="所属校区" required-mark
-        ><t-select v-model="form.campus" placeholder="请选择校区" :disabled="!!editing?.booked" @change="onCampus"
+        ><t-select v-model="form.campus" placeholder="请选择校区" :disabled="!!editing?.booked || !!form.bookingWindowId" @change="onCampus"
           ><t-option v-for="campus in CAMPUSES" :key="campus" :value="campus" :label="campus" /></t-select
         ></t-form-item
       ><t-form-item label="测试地点" required-mark
@@ -379,8 +408,8 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
           v-model="form.location"
           :maxlength="80"
           :disabled="!!editing?.booked" /></t-form-item
-      ><t-form-item label="按项目预约"><div class="project-switch"><t-switch v-model="projectMode" /><span class="muted">开启后按项目独立名额预约，总容量为各项目名额之和；关闭时按旧整场预约。</span></div></t-form-item>
-          <t-form-item label="补测场次"><div class="project-switch"><t-switch v-model="retestMode" /><span class="muted">补考只在专门补测时段/补测场次开放，须按项目设置名额；其他时段和普通场次不出现补考选项。</span></div></t-form-item>
+      ><t-form-item label="按项目预约"><div class="project-switch"><t-switch v-model="projectMode" :disabled="!!form.bookingWindowId" /><span class="muted">学生按项目查看测试时间。本时段只填写实际开放项目的名额。若同一项目开放多个时段，请分别配置场次。</span></div></t-form-item>
+          <t-form-item v-if="!form.bookingWindowId" label="补测场次"><div class="project-switch"><t-switch v-model="retestMode" :disabled="creatingRetest" /><span class="muted">补考只在专门补测时段/补测场次开放，须按项目设置名额；其他时段和普通场次不出现补考选项。</span></div></t-form-item>
       <template v-if="projectMode">
         <div class="project-capacity">
           <div v-for="group in projectGroups" :key="group.key" class="project-group">
@@ -388,7 +417,7 @@ onActivated(()=>{void refresh();void refreshRounds();void refreshColleges()})
             <div v-for="row in group.items" :key="row.code" class="project-item">
               <span class="project-item-name">{{ row.name }}<span v-if="row.sex !== 'all'" class="project-item-sex">{{ row.sex === 'male' ? '（男）' : '（女）' }}</span></span>
               <span v-if="editing && occupiedOf(row.code)" class="muted project-item-used">已占用 {{ occupiedOf(row.code) }} 人</span>
-              <t-input-number v-model="itemCaps[row.code]" :min="1" :max="1000" :decimal-places="0" placeholder="不开放" class="project-item-input" />
+              <t-input-number v-model="itemCaps[row.code]" :disabled="!!form.bookingWindowId && childCodes.length>0 && !itemCaps[row.code]" :min="1" :max="1000" :decimal-places="0" placeholder="不开放" class="project-item-input" />
             </div>
           </div>
         </div>

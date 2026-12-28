@@ -9,6 +9,9 @@
     </view>
   </view>
   <view class="admin-content">
+    <t-tabs value="{{group}}" bind:change="selectGroup" space-evenly="{{false}}" split>
+      <t-tab-panel wx:for="{{groups}}" wx:key="value" value="{{item.value}}" label="{{item.label}}" />
+    </t-tabs>
     <page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh">
       <view class="stats">
         <view>

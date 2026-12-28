@@ -1,3 +1,4 @@
+import {windowAdmission} from './window-admission'
 import {acceptanceWorkflows} from './acceptance-workflows'
 import {automationApi} from './system-events'
 import {archivesApi} from './archives'
@@ -30,6 +31,7 @@ import {attachRetest} from './retest'
 import { envelope, object, uuid, academicYear, bad } from './validation'
 import { studentId, booking, bookingSelect, activeBookingFilter, slot, sessionSelect, report, reportSelect } from './models'
 import type { AuthProvider } from '../../shared/platform-auth'
+import {bookingWindows} from './booking-windows'
 export interface BackendConfig { scope: string; credentialKey: string }
 export interface WechatIdentity { appId: string; openId: string }
 export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthProvider) {
@@ -37,6 +39,8 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
   const authProvider=provider||{login:unavailable,refresh:unavailable,verify:unavailable,logout:unavailable,
     ensureUser:unavailable,resetPassword:unavailable,getUser:unavailable}
   const crypto=createCrypto(config.credentialKey),auth=createAuth(pool,config.scope,authProvider),admin=createAdmin(pool,crypto.open)
+  const admission=windowAdmission(pool,crypto)
+  const windows=bookingWindows(pool)
   const workflows=acceptanceWorkflows(pool)
   const core=createAppointmentCore(createPgBookingStore(pool,crypto),crypto.issuer)
   const impersonation=createImpersonation(pool,config.scope)
@@ -76,6 +80,14 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
             const allowed=group==='auth'&&[...accountActions,'getSession','getStudent','getAdminContact'].includes(action)||group==='admin'&&['getColleges','getAiSettings','saveAiSettings','testModelConnection','getAutomationSettings','saveAutomationSettings','getAutomationEventPage','runSystemChecks'].includes(action)
             if(!allowed)throw new BusinessError('FORBIDDEN','系统管理员仅管理账号、模型配置和日志；业务数据请使用对应业务身份')
           }
+          if((group==='appointment'&&action==='getWindowAdmission')||(['admin','checkin'].includes(group)&&['findCredential','changeBooking'].includes(action))){
+            const result=await admission(actor,group,action,args)
+            if(result!==null)return {success:true,data:result}
+          }
+          if(group==='admin'&&['getBookingWindowPage','saveBookingWindow','getWindowAdmissions'].includes(action))
+            return {success:true,data:await windows(actor,group,action,args[0])}
+          if(group==='appointment'&&['getBookingWindowPage','reserveBookingWindow','cancelBookingWindow','rescheduleBookingWindow'].includes(action))
+            return {success:true,data:await windows(actor,group,action,args[0])}
           if(group==='admin'&&action==='runSystemChecks'){systemAdministrator(actor);return {success:true,data:await runSystemTasks(pool,config.scope)}}
           if(group==='admin'&&['getAutomationSettings','saveAutomationSettings','getAutomationEventPage','getHealthAlertPage'].includes(action))return {success:true,data:await automation(actor,action,args[0])}
           if(['admin','fitness'].includes(group)&&['getArchivePage','exportArchivePage','getArchiveDetail','getArchiveVersionPage','getArchiveChangePage','archiveAcademicYear'].includes(action))return {success:true,data:await archives(actor,action,args[0])}
@@ -121,6 +133,7 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
             const person=studentId(actor)
             if(['getExemptRounds','submitExemption','withdrawExemption','getMyExemptions'].includes(action))return {success:true,data:await exemptions.dispatch(actor,action,args)}
             if(action==='getSlotBrowser')return {success:true,data:await browseSlots(person,args[0])}
+            if(action==='getNextBooking')return {success:true,data:await pages.nextBooking(person)}
             if(action==='getBookingPage')return {success:true,data:await pages.bookings(person,args[0])}
             if(['getSlots','getSlot'].includes(action)){
               const id=action==='getSlot'?uuid(args[0]):null
@@ -128,7 +141,7 @@ export function createBackend(pool:SqlPool,config:BackendConfig,provider?:AuthPr
                 const sexRow=(await c.query('SELECT sex FROM fitness.students WHERE id=$1',[person])).rows[0]
                 const sex=sexRow&&(sexRow.sex==='male'||sexRow.sex==='female')?sexRow.sex as 'male'|'female':null
                 // 普通可预约列表不包含补测场次（补考只从成绩页补考入口进入）；单场详情仍可按 id 读取（确认页用它加载）。
-                const rows=(await c.query(sessionSelect+(id?' WHERE s.id=$1 AND '+sessionEligibility('$2'):" WHERE s.end_at >= (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai') AND "+sessionEligibility('$1')+' AND NOT s.is_retest ORDER BY s.start_at'),id?[id,person]:[person])).rows
+                const rows=(await c.query(sessionSelect+(id?' WHERE s.id=$1 AND '+sessionEligibility('$2'):" WHERE s.end_at >= (date_trunc('day',clock_timestamp() AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai') AND "+sessionEligibility('$1')+' AND s.booking_window_id IS NULL AND NOT s.is_retest ORDER BY s.start_at'),id?[id,person]:[person])).rows
                 const now=await dbNow(c),result=rows.map(x=>slot(x,now,sex))
                 if(id&&!result.length)throw new BusinessError('NOT_FOUND','场次不存在')
                 return id?result[0]:result

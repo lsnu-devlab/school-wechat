@@ -5,6 +5,7 @@ export const checkInGraceMs = 15 * 60 * 1000
 export const checkInDeadline = (startAt: number, endAt: number, backfillAt = startAt) =>
   Math.min(endAt, Math.max(startAt, backfillAt) + checkInGraceMs)
 export interface SessionRecord {
+  bookingWindowId?: string
   id: string
   roundId: string
   startAt: number
