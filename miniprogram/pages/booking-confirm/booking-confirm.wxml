@@ -15,7 +15,10 @@
 <view wx:if="{{slot.backfill}}" class="notice">补位后，请在预约成功或场次开始中较晚的时间起 15 分钟内签到，最晚须在场次结束前签到。</view>
 <view wx:if="{{original}}" class="notice">原场次：{{original.date}} {{original.time}}。改约成功后原场次才会释放；原预约项目保持不变。</view>
 
-<view wx:if="{{submitError}}" class="submit-error">{{submitError}}</view>
+<view wx:if="{{submitError}}" class="submit-error">
+  <view>{{submitError}}</view>
+  <t-button size="small" theme="primary" variant="text" bind:tap="openMyBookings">查看我的预约</t-button>
+</view>
 <view class="actions"><t-button block theme="primary" loading="{{submitting}}" disabled="{{submitting || !student || slot.status !== 'open'}}" bind:tap="submit">{{original ? '确认改约' : slot.backfill ? '确认补位' : '确认预约'}}</t-button></view>
 </page-state>
 <t-dialog visible="{{fullDialog}}" title="名额已满" content="{{fullDialogText}}" confirm-btn="返回选场次" cancel-btn="知道了" bind:confirm="backToSessions" bind:cancel="closeFullDialog" bind:close="closeFullDialog" />

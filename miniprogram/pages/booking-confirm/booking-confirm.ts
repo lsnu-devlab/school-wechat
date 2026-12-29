@@ -93,6 +93,7 @@ Component({
         await this.refresh()
       } finally { if (!unloadedPages.has(this)) this.setData({ submitting: false }) }
     },
+    openMyBookings() { wx.navigateTo({ url: routes.bookings }) },
     closeFullDialog() { if (!unloadedPages.has(this)) this.setData({ fullDialog: false }) },
     backToSessions() { if (!unloadedPages.has(this)) this.setData({ fullDialog: false }); wx.navigateBack({ delta: 1 }) },
     showBooking(booking: Booking, confirmed = true) {
