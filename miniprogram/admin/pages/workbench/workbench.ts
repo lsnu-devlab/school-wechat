@@ -1,12 +1,12 @@
 import {teacherQueryService} from '../../services/query.service'
 import type { AdminSession } from '../../models'
 import { stateText, retire } from '../../view'
-import { invalidateResource } from '../../../utils/resource'
-import { getErrorMessage } from '../../../services/service-error'
+import { loadResource, invalidateResource } from '../../../utils/resource'
 import { authService } from '../../../services/auth.service'
 import { getImpersonation, getPlatformSession } from '../../../services/cloud-client'
 Component({
   data: {
+    group:'indoor',groups:[{value:'pullup',label:'引体向上'},{value:'sprint',label:'50米跑'},{value:'endurance',label:'800/1000米跑'},{value:'indoor',label:'室内项目'},{value:'all',label:'全部'}],
     page:1,total:0,pageSize:20,loading: true,
     loaded:false,refreshing:false,refreshError:'',
     error: '',
@@ -24,27 +24,21 @@ Component({
     },
     onHide(){invalidateResource(this)},
     onUnload() {
+      invalidateResource(this)
       retire(this)
     },
     async refresh() {
-      const silent = this.data.loaded && !this.data.error
-      this.setData(silent ? { refreshing: true, refreshError: '' } : { loading: true, error: '', refreshError: '' })
-      try {
-        // 角标失败不影响工作台主体，降级为 0。
-        const [result, pending] = await Promise.all([
-          teacherQueryService.workbench(this.data.page),
-          Promise.resolve(0),
-        ])
-        this.setData({
-          loading: false, refreshing: false, refreshError: '', loaded: true, today: result.day,
-          sessions: result.items.map(item => ({...item, stateText: stateText[item.state]})),
-          counts: result.counts, total: result.total, pendingExemptions: pending,
-        })
-      } catch (error) {
-        this.setData(silent
-          ? { refreshing: false, refreshError: getErrorMessage(error) }
-          : { loading: false, refreshing: false, error: getErrorMessage(error) })
-      }
+      await loadResource(this,()=>teacherQueryService.workbench(this.data.page,this.data.group),
+        value=>this.setData(value),result=>({
+          loaded:true,today:result.day,sessions:result.items.map(item=>({...item,stateText:stateText[item.state]})),
+          counts:result.counts,total:result.total,pendingExemptions:0,
+        }),{silent:this.data.loaded&&!this.data.error})
+    },
+    selectGroup(event:WechatMiniprogram.CustomEvent<{value:string}>) {
+      const group=event.detail.value
+      if(group===this.data.group||!this.data.groups.some(item=>item.value===group))return
+      this.setData({group,page:1,loaded:false,sessions:[],counts:{booked:0,checkedIn:0},total:0})
+      return this.refresh()
     },
     exemptReview() {
       if (!this.data.canReviewExemptions) return

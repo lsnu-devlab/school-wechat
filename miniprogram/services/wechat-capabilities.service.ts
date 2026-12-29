@@ -2,6 +2,14 @@ import {wechatCapabilities} from '../config/wechat-capabilities'
 import type {SubscriptionScene} from '../../shared/wechat-capabilities'
 import {arrivalAssessment} from '../domain/arrival'
 export const wechatCapabilityService={
+ availability(){
+  const {templates,locationEnabled,venue}=wechatCapabilities
+  const reminder=Boolean(templates.appointment_reminder)
+  const changes=Boolean(templates.session_changed)
+  const results=Boolean(templates.results_published)
+  const location=locationEnabled && Boolean(venue)
+  return {reminder,changes,results,location,visible:reminder||changes||results||location}
+ },
  // Call synchronously from a user's tap; never defer the platform prompt behind a request.
  subscribe(scene:SubscriptionScene):Promise<'accept'|'reject'|'ban'>{
   const template=wechatCapabilities.templates[scene]

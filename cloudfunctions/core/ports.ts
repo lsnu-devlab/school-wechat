@@ -32,6 +32,8 @@ export interface BookingTransaction {
   getBooking(id: string, forUpdate?: boolean): Promise<BookingRecord | null>
   /** 本轮全部有效预约（按创建时间正序）。项目预约允许同轮多条、不同场次。 */
   findActiveBookings(studentId: string, roundId: string): Promise<BookingRecord[]>
+  /** 任意轮次的预约时段冲突，忽略已失效预约和正在改约的原单。 */
+  overlappingBooking(studentId: string, target: SessionRecord, excludeId?: string): Promise<string | null>
   /** 学生档案性别；缺失时为 null，不能预约项目场次。 */
   studentSex(studentId: string): Promise<'male' | 'female' | null>
   /** 补测报告（原成绩）；不存在、不属于该学生或未发布时为 null。 */

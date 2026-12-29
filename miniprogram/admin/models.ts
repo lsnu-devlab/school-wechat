@@ -19,6 +19,7 @@ export interface SessionInput {
   collegeIds?: string[]
   collegeYears?: number[]
   bookingOpenAt?: string | null
+  bookingWindowId?: string
   roundId?: string
   title: string
   date: string
@@ -56,6 +57,7 @@ export interface AdminBookingItem {
   venue: string
 }
 export interface AdminBooking {
+  admissionSession?: AdminSession
   id: string
   sessionId: string
   student: AdminStudent

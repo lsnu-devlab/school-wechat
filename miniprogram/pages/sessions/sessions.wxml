@@ -1,47 +1,54 @@
 <impersonation-banner id="impersonation-banner" />
 <view class="booking-page">
   <view class="booking-intro">
-    <view><view class="intro-title">体测预约</view><view class="intro-subtitle">先选日期，再选择入场时段与项目</view></view>
+    <view><view class="intro-title">体测预约</view><view class="intro-subtitle">选择体测场次</view></view>
     <view class="intro-icon"><t-icon name="calendar" size="58rpx" color="#ffffff" /></view>
   </view>
-  <view class="booking-shortcut" bind:tap="myBooking" aria-role="button"><view><t-icon name="ticket" size="36rpx" /> <text>我的预约</text></view><view class="shortcut-right">查看预约凭证 <t-icon name="chevron-right" /></view></view>
-  <page-state loading="{{loading}}" error="{{error}}" bind:retry="refresh">
+  <view class="booking-shortcut" bind:tap="myBooking" aria-role="button"><view><t-icon name="ticket" size="36rpx" /> <text>我的预约</text></view><view class="shortcut-right">查看全部 <t-icon name="chevron-right" /></view></view>
+  <booking-windows id="booking-windows" wx:if="{{!bookingId && !retestReportId}}" />
+  <page-state wx:if="{{bookingId || retestReportId}}" loading="{{loading}}" error="{{error}}" bind:retry="refresh">
     <view wx:if="{{retestReportId}}" class="retest-tip"><text>补测模式 · 请选择补测场次</text><t-button size="small" variant="text" theme="primary" bind:tap="stopRetest">退出补测</t-button></view>
     <view wx:if="{{bookingId}}" class="change-tip"><text>正在选择新的入场时段，原预约项目保持不变</text><t-button size="small" variant="text" theme="primary" bind:tap="stopChange">退出改约</t-button></view>
-    <view wx:elif="{{booking}}" class="current-booking" bind:tap="myBooking"><view class="status-dot" /><view class="current-copy"><text class="current-title">{{booking.statusText}} · {{booking.date}}</text><view class="current-time">{{booking.time}}　{{booking.location}}</view></view><t-icon name="chevron-right" color="#8591a2" /></view>
-    <view class="date-card">
+    <view wx:if="{{!bookingId && projectOptions.length}}" class="date-card">
+      <view class="slot-heading"><view class="slot-title">补测项目</view></view>
+      <view class="project-entry" wx:for="{{projectOptions}}" wx:key="code" data-code="{{item.code}}" bind:tap="openProject" aria-role="button">
+        <t-cell title="{{item.name}}" note="查看可约时间" arrow />
+      </view>
+    </view>
+    <view wx:if="{{retestReportId && !projectOptions.length && !bookingId}}" class="no-slots">暂无开放的补测项目</view>
+    <view wx:if="{{!retestReportId || bookingId}}" class="date-card">
       <booking-calendar slots="{{calendarSlots}}" months="{{calendarMonths}}" selected="{{date}}" bind:select="selectCalendar" bind:monthchange="changeMonth" />
     </view>
-    <view class="schedule">
-      <view class="slot-heading"><view class="slot-heading-copy"><view class="slot-title">入场时段</view><text class="slot-date">{{date}}</text></view><view class="slot-refresh"><t-button size="small" variant="text" theme="primary" custom-style="margin:0;padding:0;--td-button-primary-text-disabled-color:var(--td-brand-color);" disabled="{{refreshing}}" bind:tap="refreshManually"><view class="refresh-button-content"><view class="refresh-button-icon {{refreshing ? 'refresh-button-icon--spinning' : ''}}"><t-icon name="refresh" size="32rpx" /></view><text>{{refreshError ? '重试' : '刷新'}}</text></view></t-button></view></view>
+    <view wx:if="{{!retestReportId || bookingId}}" class="schedule">
+      <view class="slot-heading"><view class="slot-heading-copy"><view class="slot-title">选择新时段</view><text class="slot-date">{{date}}</text></view><view class="slot-refresh"><t-button size="small" variant="text" theme="primary" custom-style="margin:0;padding:0;--td-button-primary-text-disabled-color:var(--td-brand-color);" disabled="{{refreshing}}" bind:tap="refreshManually"><view class="refresh-button-content"><view class="refresh-button-icon {{refreshing ? 'refresh-button-icon--spinning' : ''}}"><t-icon name="refresh" size="32rpx" /></view><text>{{refreshError ? '重试' : '刷新'}}</text></view></t-button></view></view>
       <view wx:if="{{refreshError}}" class="refresh-error">更新失败，当前保留上次信息，请刷新后确认名额</view>
       <t-tabs value="{{period}}" theme="tag" space-evenly bind:change="selectPeriod"><t-tab-panel value="all" label="全部时段" /><t-tab-panel value="am" label="上午" /><t-tab-panel value="pm" label="下午" /></t-tabs>
       <view wx:if="{{!visibleSlots.length}}" class="no-slots">该日期暂无可预约时段</view>
-      <view class="slot-card" wx:for="{{visibleSlots}}" wx:key="id">
+      <view class="slot-card {{item.blockedBookingId || item.status !== 'open' || item.remaining <= 0 ? 'unavailable-row' : ''}}" wx:for="{{visibleSlots}}" wx:key="id">
         <view class="slot-row">
-          <view class="slot-info"><view class="slot-time">{{item.time}}</view><view class="slot-location"><t-icon name="location" size="26rpx" /> {{item.location}}</view><view class="slot-remaining {{item.remaining < 15 ? 'limited' : ''}}" wx:if="{{item.status === 'open'}}">剩余 {{item.remaining}} 个名额</view><view class="slot-unavailable" wx:else>{{item.statusText}}</view></view>
-          <view class="slot-action" wx:if="{{!item.projectMode}}"><t-button size="small" theme="primary" shape="round" custom-style="width:144rpx;max-width:144rpx;margin:0;padding:0 8rpx;box-sizing:border-box;" disabled="{{item.status !== 'open' || item.remaining <= 0 || item.legacyBlocked || (bookingId && booking.slotId === item.id)}}" data-id="{{item.id}}" bind:tap="selectSlot">{{item.status === 'open' ? (bookingId ? (booking.slotId === item.id ? '原场次' : (item.legacyBlocked ? '不适用' : '选此时段')) : (item.activeBookingId ? '查看预约' : item.backfill ? '补位' : '预约')) : item.statusText}}</t-button></view>
+          <view class="slot-info"><view class="slot-time">{{item.time}}</view><view class="slot-location"><t-icon name="location" size="26rpx" /> {{item.location}}</view><view wx:if="{{item.blockReason}}" class="slot-unavailable">不可预约</view><view class="slot-remaining {{item.remaining < 15 ? 'limited' : ''}}" wx:elif="{{item.status === 'open'}}">剩余 {{item.remaining}} 个名额</view><view class="slot-unavailable" wx:else>{{item.statusText}}</view></view>
+          <view class="slot-action" wx:if="{{!item.projectMode}}"><t-button size="small" theme="primary" shape="round" custom-style="width:144rpx;max-width:144rpx;margin:0;padding:0 8rpx;box-sizing:border-box;" disabled="{{item.blockedBookingId || ((!item.activeBookingId && (item.status !== 'open' || item.remaining <= 0)) || item.legacyBlocked || (bookingId && booking.slotId === item.id))}}" data-id="{{item.id}}" bind:tap="selectSlot">{{item.blockedBookingId || (!bookingId && item.activeBookingId) ? '查看预约' : (item.status === 'open' ? (bookingId ? (booking.slotId === item.id ? '原场次' : (item.legacyBlocked ? '不适用' : '选此时段')) : (item.backfill ? '补位' : '预约')) : item.statusText)}}</t-button></view>
         </view>
-        <view wx:if="{{item.projectMode}}" class="project-picker">
-          <view class="project-group" wx:for="{{item.groups}}" wx:for-item="group" wx:key="key">
+        <view wx:if="{{item.projectMode && bookingId}}" class="project-picker">
+          <view class="group-all" data-id="{{item.id}}" bind:tap="toggleProjects">预约项目 <t-icon name="{{expandedSlotId === item.id ? 'chevron-up' : 'chevron-down'}}" /></view>
+          <view wx:if="{{expandedSlotId === item.id}}" class="project-group" wx:for="{{item.groups}}" wx:for-item="group" wx:key="key">
             <view class="group-head">
               <view class="group-copy"><text class="group-title">{{group.title}}</text><text class="group-venue">{{group.venue}}</text></view>
-              <view wx:if="{{!bookingId}}" class="group-all" data-slot="{{item.id}}" data-group="{{group.key}}" bind:tap="onGroupSelect" aria-role="button">{{group.allSelected ? '取消全选' : group.selectLabel}}</view>
             </view>
             <view class="project-items">
-              <view class="project-chip {{chip.selected ? 'project-chip--selected' : ''}} {{chip.remaining <= 0 ? 'project-chip--full' : ''}}" wx:for="{{group.items}}" wx:for-item="chip" wx:key="code" data-slot="{{item.id}}" data-code="{{chip.code}}" bind:tap="onItemTap" aria-role="button">
+              <view class="project-chip {{chip.selected ? 'project-chip--selected' : ''}} {{chip.remaining <= 0 ? 'project-chip--full' : ''}}" wx:for="{{group.items}}" wx:for-item="chip" wx:key="code">
                 <text class="chip-name">{{chip.name}}</text>
                 <text class="chip-remaining">{{chip.remaining > 0 ? '余 ' + chip.remaining : '已满'}}</text>
               </view>
             </view>
           </view>
           <view class="project-footer">
-            <text class="project-count">{{item.existingBookingId ? '已在该时段预约' : (bookingId ? '原预约项目固定' : '已选 ' + item.selectedCount + ' 项')}}</text>
-            <t-button size="small" theme="primary" shape="round" data-slot="{{item.id}}" bind:tap="goConfirm" disabled="{{item.existingBookingId ? false : (item.selectedCount === 0 || !item.selectable)}}">{{item.actionText}}</t-button>
+
+            <t-button size="small" theme="primary" shape="round" data-slot="{{item.id}}" bind:tap="goConfirm" disabled="{{item.blockedBookingId || (!item.existingBookingId && (item.selectedCount === 0 || !item.selectable))}}">{{item.blockedBookingId ? '查看冲突预约' : item.actionText}}</t-button>
           </view>
         </view>
       </view>
     </view>
-    <view wx:if="{{total>pageSize}}" class="row"><t-button size="small" disabled="{{loading || refreshing || page<=1}}" bind:tap="previous">上一页时段</t-button><text>第 {{page}} 页 · 共 {{total}} 场</text><t-button size="small" disabled="{{loading || refreshing || page*pageSize>=total}}" bind:tap="next">下一页时段</t-button></view><view class="booking-tips"><view class="tips-title"><t-icon name="info-circle" size="28rpx" /> 预约提示</view><view>体测按项目预约，每个项目名额独立；一次可勾选本人多个项目，任一项目满额时整单不成功。</view><view>同一时段仅可预约一次；同一轮次同一项目仅可有一条有效预约。</view><view class="tips-link" bind:tap="guide" aria-role="button">查看完整须知 <t-icon name="chevron-right" size="24rpx" /></view></view>
+    <view wx:if="{{total>pageSize}}" class="row"><t-button size="small" disabled="{{loading || refreshing || page<=1}}" bind:tap="previous">上一页时段</t-button><text>第 {{page}} 页 · 共 {{total}} 场</text><t-button size="small" disabled="{{loading || refreshing || page*pageSize>=total}}" bind:tap="next">下一页时段</t-button></view><view class="booking-tips"><view class="tips-title"><t-icon name="info-circle" size="28rpx" /> 预约提示</view><view>进入项目后可查看该项目的日期、时段和剩余名额。</view><view>同一轮次同一项目已有预约时，请查看原预约后改约或取消。不同项目的预约时间不能重叠。</view><view class="tips-link" bind:tap="guide" aria-role="button">查看完整须知 <t-icon name="chevron-right" size="24rpx" /></view></view>
   </page-state>
 </view>

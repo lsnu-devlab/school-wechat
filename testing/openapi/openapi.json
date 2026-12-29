@@ -145,6 +145,23 @@
             "type": "string",
             "format": "uuid",
             "description": "补测时传入本人的原始成绩 ID，与 bookingId 互斥"
+          },
+          "itemCode": {
+            "type": "string",
+            "description": "按单个项目筛选时段及余量，与 wholeOnly 互斥；改约时必须属于原预约项目"
+          },
+          "wholeOnly": {
+            "type": "boolean",
+            "description": "只返回整场时段，同时提供可选项目目录"
+          },
+          "windowId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "本人已预约的一级场次 ID，仅查询此场次的子时段"
+          },
+          "projectsOnly": {
+            "type": "boolean",
+            "description": "使用 windowId 查询项目及其时段数量，与 itemCode 互斥"
           }
         },
         "required": [
@@ -155,6 +172,14 @@
       "SlotBrowserResult": {
         "type": "object",
         "properties": {
+          "projectName": {
+            "type": "string",
+            "description": "筛选指定项目时返回其名称"
+          },
+          "originalSlotId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -167,12 +192,53 @@
                   "properties": {
                     "activeBookingId": {
                       "type": "string"
+                    },
+                    "blockedBookingId": {
+                      "type": "string"
+                    },
+                    "blockReason": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "roundName": {
+                      "type": "string"
                     }
                   },
                   "required": [
                     "activeBookingId"
                   ]
                 }
+              ]
+            }
+          },
+          "projectOptions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "indoor",
+                    "outdoor"
+                  ]
+                },
+                "slotCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "code",
+                "name",
+                "category"
               ]
             }
           },
@@ -704,6 +770,51 @@
             "description": "补测场次（#76）：仅专门补测时段开放补考预约，须按项目设置名额；其他场次不开放补考选项。已有预约的场次不能更改该标记"
           }
         }
+      },
+      "WorkbenchPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSession"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "booked": {
+                "type": "integer"
+              },
+              "checkedIn": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "booked",
+              "checkedIn"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "day",
+          "counts"
+        ]
       },
       "AdminSession": {
         "allOf": [
@@ -3626,7 +3737,7 @@
         "tags": [
           "管理端"
         ],
-        "summary": "管理端（68 个 action）",
+        "summary": "管理端（71 个 action）",
         "description": "场次、预约、学生、成绩导入发布、复核改分、免测审核、轮次\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "admin_dispatch",
         "security": [
@@ -3714,7 +3825,10 @@
                       "getAlertFollowupPage",
                       "findCredential",
                       "changeBooking",
-                      "addCheckinException"
+                      "addCheckinException",
+                      "getBookingWindowPage",
+                      "saveBookingWindow",
+                      "getWindowAdmissions"
                     ]
                   },
                   "args": {
@@ -4323,20 +4437,40 @@
           },
           {
             "action": "getWorkbenchPage",
-            "summary": "签到工作台分页（待签到名单）",
+            "summary": "按项目分类查询签到工作台，服务端分页",
             "role": "staff",
             "args": [
               {
-                "$ref": "#/components/schemas/BookingPageQuery"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "group": {
+                        "type": "string",
+                        "enum": [
+                          "all",
+                          "pullup",
+                          "sprint",
+                          "endurance",
+                          "indoor"
+                        ]
+                      }
+                    }
+                  }
+                ]
               }
             ],
             "returns": {
-              "$ref": "#/components/schemas/BookingPage"
+              "$ref": "#/components/schemas/WorkbenchPage"
             },
             "sample": [
               {
                 "page": 1,
-                "pageSize": 10
+                "pageSize": 20,
+                "group": "indoor"
               }
             ]
           },
@@ -5829,6 +5963,288 @@
                 "reason": "学生迟到 10 分钟"
               }
             ]
+          },
+          {
+            "action": "getBookingWindowPage",
+            "summary": "分页查询一级大场次",
+            "role": "admin",
+            "args": [
+              {
+                "$ref": "#/components/schemas/PageQuery"
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "version": {
+                        "type": "integer"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "roundId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "campus": {
+                        "type": "string"
+                      },
+                      "startAt": {
+                        "type": "string"
+                      },
+                      "endAt": {
+                        "type": "string"
+                      },
+                      "bookingDeadline": {
+                        "type": "string"
+                      },
+                      "capacity": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "closed"
+                        ]
+                      },
+                      "remaining": {
+                        "type": "integer"
+                      },
+                      "reserved": {
+                        "type": "boolean"
+                      },
+                      "blockedWindowId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "canReserve": {
+                        "type": "boolean"
+                      },
+                      "canCancel": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "title",
+                      "roundId",
+                      "campus",
+                      "startAt",
+                      "endAt",
+                      "bookingDeadline",
+                      "capacity",
+                      "state"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "items",
+                "total"
+              ]
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "saveBookingWindow",
+            "summary": "设置一级场次时间和总名额，编辑时校验版本号",
+            "role": "admin",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "roundId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "campus": {
+                    "type": "string"
+                  },
+                  "startAt": {
+                    "type": "string"
+                  },
+                  "endAt": {
+                    "type": "string"
+                  },
+                  "bookingDeadline": {
+                    "type": "string"
+                  },
+                  "capacity": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "closed"
+                    ]
+                  }
+                },
+                "required": [
+                  "title",
+                  "roundId",
+                  "campus",
+                  "startAt",
+                  "endAt",
+                  "bookingDeadline",
+                  "capacity",
+                  "state"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "roundId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "campus": {
+                  "type": "string"
+                },
+                "startAt": {
+                  "type": "string"
+                },
+                "endAt": {
+                  "type": "string"
+                },
+                "bookingDeadline": {
+                  "type": "string"
+                },
+                "capacity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "closed"
+                  ]
+                },
+                "remaining": {
+                  "type": "integer"
+                },
+                "reserved": {
+                  "type": "boolean"
+                },
+                "blockedWindowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "canReserve": {
+                  "type": "boolean"
+                },
+                "canCancel": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "title",
+                "roundId",
+                "campus",
+                "startAt",
+                "endAt",
+                "bookingDeadline",
+                "capacity",
+                "state"
+              ]
+            }
+          },
+          {
+            "action": "getWindowAdmissions",
+            "summary": "一级入场名单，按校区、姓名、学号或预约短码分页查询",
+            "role": "admin",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "campus": {
+                        "type": "string"
+                      },
+                      "search": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "page": {
+                  "type": "integer"
+                },
+                "pageSize": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "items",
+                "total"
+              ]
+            }
           }
         ]
       }
@@ -6027,7 +6443,7 @@
         "tags": [
           "学生预约"
         ],
-        "summary": "学生预约（14 个 action）",
+        "summary": "学生预约（20 个 action）",
         "description": "场次浏览、预约/改约/取消/退约、免测申请\n\n请求体 `action` 取值见 `x-actions`；`args` 是位置参数数组。\n\n响应统一为 `{success:true,data}` 或 `{success:false,error}`，**HTTP 状态码恒为 200**（鉴权失败也是 200，错误码在 body 里）。",
         "operationId": "appointment_dispatch",
         "security": [
@@ -6061,7 +6477,13 @@
                       "getExemptRounds",
                       "getMyExemptions",
                       "submitExemption",
-                      "withdrawExemption"
+                      "withdrawExemption",
+                      "getBookingWindowPage",
+                      "getNextBooking",
+                      "getWindowAdmission",
+                      "rescheduleBookingWindow",
+                      "reserveBookingWindow",
+                      "cancelBookingWindow"
                     ]
                   },
                   "args": {
@@ -6367,6 +6789,545 @@
                 "version": 1
               }
             ]
+          },
+          {
+            "action": "getBookingWindowPage",
+            "summary": "分页查询一级大场次",
+            "role": "student",
+            "args": [
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/PageQuery"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "view": {
+                        "type": "string",
+                        "enum": [
+                          "available",
+                          "reserved",
+                          "all",
+                          "schedule"
+                        ]
+                      },
+                      "date": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "month": {
+                        "type": "string",
+                        "pattern": "^\\d{4}-\\d{2}$"
+                      },
+                      "period": {
+                        "type": "string",
+                        "enum": [
+                          "all",
+                          "am",
+                          "pm"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "version": {
+                        "type": "integer"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "roundId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "campus": {
+                        "type": "string"
+                      },
+                      "startAt": {
+                        "type": "string"
+                      },
+                      "endAt": {
+                        "type": "string"
+                      },
+                      "bookingDeadline": {
+                        "type": "string"
+                      },
+                      "capacity": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "closed"
+                        ]
+                      },
+                      "remaining": {
+                        "type": "integer"
+                      },
+                      "reserved": {
+                        "type": "boolean"
+                      },
+                      "blockedWindowId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "canReserve": {
+                        "type": "boolean"
+                      },
+                      "canCancel": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "title",
+                      "roundId",
+                      "campus",
+                      "startAt",
+                      "endAt",
+                      "bookingDeadline",
+                      "capacity",
+                      "state"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "page": {
+                  "type": "integer"
+                },
+                "calendar": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "full",
+                          "closed"
+                        ]
+                      },
+                      "remaining": {
+                        "type": "integer"
+                      },
+                      "reserved": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "status",
+                      "remaining",
+                      "reserved"
+                    ]
+                  }
+                },
+                "months": {
+                  "type": "object",
+                  "properties": {
+                    "first": {
+                      "type": "string"
+                    },
+                    "last": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "items",
+                "total"
+              ]
+            },
+            "sample": [
+              {
+                "page": 1,
+                "pageSize": 20
+              }
+            ]
+          },
+          {
+            "action": "getNextBooking",
+            "summary": "首页当前或最近一场预约摘要",
+            "role": "student",
+            "args": [],
+            "returns": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "window",
+                        "project"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "location": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "ongoing": {
+                      "type": "boolean"
+                    },
+                    "signed": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "action": "getWindowAdmission",
+            "summary": "查询本人一级入场凭证，旧预约首次查询时生成",
+            "role": "student",
+            "args": [
+              {
+                "type": "string",
+                "format": "uuid"
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "credential": {
+                  "type": "string"
+                },
+                "usable": {
+                  "type": "boolean"
+                },
+                "checkedIn": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "credential",
+                "usable",
+                "checkedIn"
+              ]
+            }
+          },
+          {
+            "action": "rescheduleBookingWindow",
+            "summary": "原子改约一级场次，有项目预约时先处理项目",
+            "role": "student",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "targetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id",
+                  "targetId"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "roundId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "campus": {
+                  "type": "string"
+                },
+                "startAt": {
+                  "type": "string"
+                },
+                "endAt": {
+                  "type": "string"
+                },
+                "bookingDeadline": {
+                  "type": "string"
+                },
+                "capacity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "closed"
+                  ]
+                },
+                "remaining": {
+                  "type": "integer"
+                },
+                "reserved": {
+                  "type": "boolean"
+                },
+                "blockedWindowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "canReserve": {
+                  "type": "boolean"
+                },
+                "canCancel": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "title",
+                "roundId",
+                "campus",
+                "startAt",
+                "endAt",
+                "bookingDeadline",
+                "capacity",
+                "state"
+              ]
+            }
+          },
+          {
+            "action": "reserveBookingWindow",
+            "summary": "先预约一级场次，占用一个总名额",
+            "role": "student",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "roundId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "campus": {
+                  "type": "string"
+                },
+                "startAt": {
+                  "type": "string"
+                },
+                "endAt": {
+                  "type": "string"
+                },
+                "bookingDeadline": {
+                  "type": "string"
+                },
+                "capacity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "closed"
+                  ]
+                },
+                "remaining": {
+                  "type": "integer"
+                },
+                "reserved": {
+                  "type": "boolean"
+                },
+                "blockedWindowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "canReserve": {
+                  "type": "boolean"
+                },
+                "canCancel": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "title",
+                "roundId",
+                "campus",
+                "startAt",
+                "endAt",
+                "bookingDeadline",
+                "capacity",
+                "state"
+              ]
+            }
+          },
+          {
+            "action": "cancelBookingWindow",
+            "summary": "无有效子项目预约时，取消一级预约并释放总名额",
+            "role": "student",
+            "args": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            ],
+            "returns": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "roundId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "campus": {
+                  "type": "string"
+                },
+                "startAt": {
+                  "type": "string"
+                },
+                "endAt": {
+                  "type": "string"
+                },
+                "bookingDeadline": {
+                  "type": "string"
+                },
+                "capacity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "closed"
+                  ]
+                },
+                "remaining": {
+                  "type": "integer"
+                },
+                "reserved": {
+                  "type": "boolean"
+                },
+                "blockedWindowId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "canReserve": {
+                  "type": "boolean"
+                },
+                "canCancel": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "version",
+                "title",
+                "roundId",
+                "campus",
+                "startAt",
+                "endAt",
+                "bookingDeadline",
+                "capacity",
+                "state"
+              ]
+            }
           }
         ]
       }

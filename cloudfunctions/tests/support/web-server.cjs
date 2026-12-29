@@ -77,7 +77,11 @@ async function reset(){
     }
   }
   await db.exec('COMMIT')
-  if(localDevelopment)await require('../../../tests/fixtures/local-development.cjs').seedLocalAccounts(db,provider,studentIds,await fixture.getStudents(),admin)
+  if(localDevelopment){
+    const localFixture=require('../../../tests/fixtures/local-development.cjs')
+    await localFixture.seedLocalAccounts(db,provider,studentIds,await fixture.getStudents(),admin)
+    await localFixture.seedLocalBookingWindows(db)
+  }
   if(localDevelopment&&process.env.SPORTS_RESTORE_PREVIEW==='1')await require('../../../tests/fixtures/restore-local-preview.cjs').restore(db,provider)
   if(localDevelopment)await db.query("UPDATE fitness.accounts SET disabled=true WHERE subject NOT IN ('super','admin','college') AND id IN (SELECT account_id FROM fitness.admin_roles WHERE role IN ('administrator','college_administrator','super_administrator'))")
 }

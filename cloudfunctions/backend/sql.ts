@@ -108,6 +108,12 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
       lockSessions: ids => lockSessions(client,ids),
       async assertEligible(studentId,sessionId){
         if(!(await client.query('SELECT s.id FROM fitness.sessions s WHERE s.id=$2 AND '+sessionEligibility('$1'),[studentId,sessionId])).rows.length)throw new BusinessError('FORBIDDEN','该场次不面向你的学院、年级或校区开放')
+        const permit=(await client.query(`SELECT s.booking_window_id, h.student_id IS NOT NULL AS reserved
+          FROM fitness.sessions s LEFT JOIN fitness.booking_window_reservations h
+            ON h.window_id=s.booking_window_id AND h.student_id=$1 AND h.cancelled_at IS NULL
+          WHERE s.id=$2`,[studentId,sessionId])).rows[0]
+        if(permit?.booking_window_id&&permit.reserved!==true)
+          throw new BusinessError('BOOKING_STATE_CONFLICT','请先预约该项目所属的一级场次')
       },
       now: () => dbNow(client),
       async getRequest(key) {
@@ -132,7 +138,7 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
           bookingDeadline:millis(row.booking_deadline),cancelUntil:millis(row.cancel_until),
           ...(row.booking_open_at?{bookingOpenAt:millis(row.booking_open_at)}:{}),
           capacity:Number(row.capacity),state:row.state as 'open'|'paused'|'closed',
-          isRetest:Boolean(row.is_retest)} : null
+          isRetest:Boolean(row.is_retest),bookingWindowId:row.booking_window_id?String(row.booking_window_id):undefined} : null
       },
       async getBooking(id, forUpdate = false) {
         const row = (await client.query('SELECT * FROM fitness.bookings WHERE id=$1'+(forUpdate?' FOR UPDATE':''),[id])).rows[0]
@@ -141,6 +147,16 @@ export function createPgBookingStore(pool: SqlPool, cipher: { seal(value:string)
       async findActiveBookings(studentId, roundId) {
         const rows = (await client.query("SELECT * FROM fitness.bookings WHERE student_id=$1 AND round_id=$2 AND status IN ('reserved','checked_in') ORDER BY created_at,id", [studentId, roundId])).rows
         return rows.map(bookingRecord)
+      },
+      async overlappingBooking(studentId, target, excludeId) {
+        const row = (await client.query(
+          `SELECT b.id FROM fitness.booking_lifecycle b JOIN fitness.sessions s ON s.id=b.session_id
+           WHERE b.student_id=$1 AND ($4::uuid IS NULL OR b.id<>$4)
+             AND b.effective_status IN ('reserved','checked_in','entered')
+             AND s.end_at>statement_timestamp() AND s.start_at<$3 AND s.end_at>$2
+           ORDER BY s.start_at,b.id LIMIT 1`,
+          [studentId,new Date(target.startAt),new Date(target.endAt),excludeId||null])).rows[0]
+        return row ? String(row.id) : null
       },
       async studentSex(studentId) {
         const row = (await client.query('SELECT sex FROM fitness.students WHERE id=$1', [studentId])).rows[0]

@@ -10,3 +10,13 @@
 
 .appointment-items { padding: 0 28rpx 24rpx; display: flex; flex-direction: column; gap: 8rpx; font-size: 25rpx; color: #4f6b63; line-height: 1.6; }
 .appointment-items-label { font-size: 23rpx; color: #8a9a94; }
+
+.record-table { background: #fff; border-radius: 16rpx; overflow: hidden; }
+.record-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, .65fr) 60rpx; align-items: center; gap: 10rpx; padding: 20rpx 16rpx; border-bottom: 1rpx solid #e8efeb; color: #304c43; font-size: 23rpx; line-height: 1.45; overflow-wrap: anywhere; }
+.record-header { background: #eaf4ef; color: #355a4d; font-weight: 600; }
+.record-project { color: #203b36; }
+.record-time,.record-reason { color: #698077; font-size: 22rpx; }
+.record-link { color: #087c6b; min-height: 64rpx; display: flex; align-items: center; }
+
+.record-row { grid-template-columns: minmax(0,1fr) minmax(0,1.45fr) minmax(0,.65fr) 60rpx; }
+.record-time { white-space: nowrap; }

@@ -5,9 +5,15 @@ async function main(){
  let calls=0,locationCalls=0,privacyCalls=0
  global.wx={requestSubscribeMessage(o){calls++;o.success({template:'reject'})},showModal(o){o.success({confirm:false})},requirePrivacyAuthorize(o){privacyCalls++;o.fail()},getLocation(){locationCalls++}}
  await assert.rejects(s.subscribe('appointment_reminder'),/尚未开通/);assert.equal(calls,0)
- c.templates.appointment_reminder='template';assert.equal(await s.subscribe('appointment_reminder'),'reject');assert.equal(calls,1)
+ assert.deepEqual(s.availability(),{reminder:false,changes:false,results:false,location:false,visible:false})
+ c.templates.appointment_reminder='template'
+ assert.deepEqual(s.availability(),{reminder:true,changes:false,results:false,location:false,visible:true})
+ assert.equal(await s.subscribe('appointment_reminder'),'reject');assert.equal(calls,1)
  await assert.rejects(s.arrival(),/尚未开通/);assert.equal(locationCalls,0)
- c.locationEnabled=true;c.venue={latitude:29,longitude:103,radiusMeters:200,maxAccuracyMeters:50}
+ c.locationEnabled=true
+ assert.equal(s.availability().location,false)
+ c.venue={latitude:29,longitude:103,radiusMeters:200,maxAccuracyMeters:50}
+ assert.equal(s.availability().location,true)
  await assert.rejects(s.arrival(),/未同意/);assert.equal(privacyCalls,0)
  wx.showModal=o=>o.success({confirm:true});await assert.rejects(s.arrival(),/隐私授权/);assert.equal(locationCalls,0)
  wx.requirePrivacyAuthorize=o=>o.success();wx.getLocation=o=>{locationCalls++;o.success({latitude:29,longitude:103,accuracy:10})}

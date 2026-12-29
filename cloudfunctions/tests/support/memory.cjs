@@ -31,6 +31,14 @@ exports.createMemoryStore = (sessions, clock) => {
               x.roundId === roundId && ['reserved', 'checked_in'].includes(x.status))
               .sort((a, b) => a.createdAt - b.createdAt || String(a.id).localeCompare(String(b.id))))
           },
+          async overlappingBooking(studentId, target, excludeId) {
+            return draft.bookings.find(b => {
+              const s = draft.sessions.find(row => row.id === b.sessionId)
+              return s && b.studentId === studentId && b.id !== excludeId &&
+                ['reserved', 'checked_in', 'entered'].includes(b.status) && !isExpired(b, s) &&
+                s.endAt > clock() && s.startAt < target.endAt && target.startAt < s.endAt
+            })?.id || null
+          },
           async studentSex(studentId) { return draft.students[studentId] || null },
           async getRetestReport(studentId, reportId) {
             const row = draft.retestReports.find(r => r.studentId === studentId && r.id === reportId)

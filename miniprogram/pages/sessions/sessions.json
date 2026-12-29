@@ -1,7 +1,9 @@
 {
   "navigationBarTitleText": "体测预约",
   "usingComponents": {
+    "booking-windows": "/components/booking-windows/booking-windows",
     "page-state": "/components/page-state/page-state",
+    "t-cell": "tdesign-miniprogram/cell/cell",
     "t-button": "tdesign-miniprogram/button/button",
     "t-icon": "tdesign-miniprogram/icon/icon",
     "t-tabs": "tdesign-miniprogram/tabs/tabs",

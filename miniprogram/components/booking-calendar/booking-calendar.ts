@@ -2,9 +2,10 @@ import type { TestSlot } from '../../models/fitness'
 import { dateAvailability, toDateKey } from '../../utils/booking-view'
 interface Day {key:string;day:string;label:string;tone:string;selected:boolean;disabled:boolean}
 Component({
-  properties: {slots:Array,selected:String,months:Object},
+  properties: {slots:Array,selected:String,months:Object,showCapacity:Boolean},
   data: {month:'',observedSelection:'',title:'',cells:[] as Day[],visibleCells:[] as Day[],expanded:false,weekdays:['一','二','三','四','五','六','日'],prevDisabled:true,nextDisabled:true},
   observers: {
+    showCapacity() { if(this.data.month)this.renderMonth(this.data.month) },
     'slots,selected,months'(slots:Pick<TestSlot,'date'|'status'|'remaining'>[],selected:string) {
       const selectedMonth=selected?.slice(0,7) || slots[0]?.date.slice(0,7) || toDateKey(Date.now()).slice(0,7)
       const month=selected!==this.data.observedSelection?selectedMonth:this.data.month || selectedMonth
@@ -22,7 +23,7 @@ Component({
       const cells:Day[]=Array.from({length:offset},(_,i)=>({key:'blank-'+i,day:'',label:'',tone:'',selected:false,disabled:true}))
       for(let day=1;day<=count;day++) {
         const key=month+'-'+String(day).padStart(2,'0'),state=availability[key]
-        cells.push({key,day:String(day),label:state?.label || '未开放',tone:state?.tone || 'unavailable',selected:key===this.properties.selected,disabled:!state})
+        cells.push({key,day:String(day),label:this.properties.showCapacity && state?.tone==='available'?'有余量':state?.label || '未开放',tone:state?.tone || 'unavailable',selected:key===this.properties.selected,disabled:!state})
       }
       const months=slots.map(slot=>slot.date.slice(0,7)).sort()
       const selectedIndex=cells.findIndex(cell=>cell.selected)

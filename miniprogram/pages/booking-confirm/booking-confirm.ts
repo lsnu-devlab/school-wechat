@@ -1,3 +1,4 @@
+import { showBookingConflict } from '../../utils/booking-conflict'
 import type { TestSlot, Booking, Student } from '../../models/fitness'
 import { appointmentService } from '../../services/appointment.service'
 import { identityService } from '../../services/identity.service'
@@ -16,7 +17,8 @@ Component({
     onLoad(query: Record<string, string>) {
       // retest/reportId 来自成绩页补考入口的跳转参数：用于展示补测语境，并随 createBooking 提交原成绩 id（服务端校验）。
       this.setData({ id: query.id || '', bookingId: query.bookingId || '', retest: query.retest === '1', retestReportId: query.reportId || '',
-        itemCodes: query.items ? String(query.items).split(',').filter(Boolean) : [],
+        // 微信页面可能收到仍保留编码的查询参数。项目编号只包含字母和数字，逗号用于分隔。
+        itemCodes: (query.items || '').split(/,|%2c/i).filter(Boolean),
         operationId: pendingRequestId(['booking', query.id || '', query.bookingId || '']) })
     },
     onShow() { void this.refresh() },
@@ -55,6 +57,15 @@ Component({
         this.showBooking(booking)
       } catch (error) {
         if (unloadedPages.has(this)) return
+        if (error instanceof ServiceError && error.code === 'DUPLICATE_BOOKING') {
+          const details=error.details as { bookingId?: unknown } | undefined
+          const booked=typeof details?.bookingId==='string'?details.bookingId:undefined
+          this.setData({ submitError: error.message })
+          showBookingConflict(error.message, booked, () => {
+            wx.navigateBack({delta:1,fail:()=>wx.switchTab({url:routes.sessions})})
+          })
+          return
+        }
         if (error instanceof ServiceError && error.code === 'ITEM_FULL') {
           // 任一项目满额：整单失败、不产生部分预约；弹窗列出满额项目并提示换场。
           const details = error.details as { itemNames?: string[] } | undefined
@@ -72,7 +83,7 @@ Component({
               : (await appointmentService.getBookings({status:'active',slotId:this.data.id})).find(row => row.slotId === this.data.id && ['reserved', 'checked_in', 'entered'].includes(row.status))
             if (unloadedPages.has(this)) return
             if (actual && actual.slotId === this.data.id && ['reserved', 'checked_in', 'entered'].includes(actual.status)) {
-              this.showBooking(actual)
+              this.showBooking(actual, false)
               return
             }
           } catch { /* 重查也失败时，仍将结果保留为未知。 */ }
@@ -84,13 +95,13 @@ Component({
     },
     closeFullDialog() { if (!unloadedPages.has(this)) this.setData({ fullDialog: false }) },
     backToSessions() { if (!unloadedPages.has(this)) this.setData({ fullDialog: false }); wx.navigateBack({ delta: 1 }) },
-    showBooking(booking: Booking) {
+    showBooking(booking: Booking, confirmed = true) {
       if (unloadedPages.has(this)) return
       clearPendingRequest(['booking', this.data.id, this.data.bookingId])
       getApp<IAppOption>().globalData.bookingToChange = ''
       // 预约成功即离开补测流程；重进成绩页时后端已把状态改为 pending。
       getApp<IAppOption>().globalData.retestReportId = ''
-      wx.redirectTo({ url: routes.booking + '?id=' + encodeURIComponent(booking.id)+'&result=reserved' })
+      wx.redirectTo({ url: routes.booking + '?id=' + encodeURIComponent(booking.id)+(confirmed?'&result=reserved':'') })
     },
   },
 })

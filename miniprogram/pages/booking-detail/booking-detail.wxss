@@ -10,3 +10,9 @@
 .detail-item-venue { color: #6b7e76; font-size: 25rpx; }
 
 .retest-booking { border-left: 8rpx solid #e37318; }
+
+.detail-table { background: #fff; border-radius: 16rpx; overflow: hidden; }
+.detail-row { display: grid; grid-template-columns: 190rpx minmax(0, 1fr); border-bottom: 1rpx solid #e8efeb; font-size: 27rpx; line-height: 1.5; }
+.detail-row > text,.detail-row > view { padding: 18rpx 20rpx; overflow-wrap: anywhere; }
+.detail-row > text:first-child { background: #edf6f1; color: #48695b; }
+.detail-row > text:last-child,.detail-row > view { color: #203b36; }

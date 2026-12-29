@@ -107,7 +107,7 @@ Component({
           // 展示查询先完成，再执行写入；辅助查询失败不会掩盖已成功签到。
           const found=await adminService.findCredential(credential)
           if (!isActive(this)) return null
-          const sessions=[await adminService.getSession(found.sessionId)]
+          const sessions=[found.admissionSession||await adminService.getSession(found.sessionId)]
           if (!isActive(this)) return null
           let booking = found
           if (sessionId && booking.sessionId !== sessionId)

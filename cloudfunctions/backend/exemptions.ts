@@ -335,6 +335,10 @@ async function applyExemptReport(c: SqlClient, actor: Actor, application: Row): 
       " VALUES($1,$2,$3,NULL,'exempt',NULL)", [reportId, code, itemUnits[code]])
   }
 
+  // 免测通过时同步释放一级场次名额。
+  await c.query(`UPDATE fitness.booking_window_reservations h SET cancelled_at=clock_timestamp()
+    FROM fitness.booking_windows w WHERE h.window_id=w.id AND w.round_id=$1
+    AND h.student_id=$2 AND h.cancelled_at IS NULL`,[application.round_id,application.student_id])
   // 免测学生不再占用场次名额，释放给其他同学。
   const cancelled = (await c.query(
     "UPDATE fitness.bookings SET status='cancelled',version=version+1,updated_at=clock_timestamp()" +

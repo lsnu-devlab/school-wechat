@@ -6,10 +6,11 @@ exports.run=async()=>{
  const saved=[{...s},{...t},{...a},{...b},{...r},{...i}],oldPages=global.getCurrentPages;let bookings=0,reports=0,details=0,work=0,options=0,lists=0,slotPages=0
  try{
   b.getBookings=b.getSlots=r.getReports=i.getStudent=async()=>{throw new Error('不能预取或全量读取')};global.getCurrentPages=()=>[]
+  s.nextBooking=async()=>null
   n.page=async(page,pageSize)=>{messageQueries++;assert.equal(page,1);assert.equal(pageSize,3);return {items:[],total:300,unread:200}}
-  const home=page('../miniprogram/pages/index/index.ts');home.onShow();await home.refresh();assert.equal(home.data.error,'');assert.equal(home.data.unread,200);assert.equal(messageQueries,2)
+  const home=page('../miniprogram/pages/index/index.ts');home.onShow();await home.refresh();assert.equal(home.data.error,'');assert.equal(home.data.unread,200);assert.equal(messageQueries,2);home.onHide()
   s.slotBrowser=async q=>{slotPages++;return {items:[],total:41,page:q.page,pageSize:20,date:'2026-11-29',calendar:[],months:{first:'2026-11',last:'2027-02'},booking:null,bookingId:''}}
-  const slots=page('../miniprogram/pages/sessions/sessions.ts');assert.equal(slotPages,0);await slots.refresh();assert.equal(slotPages,1);slots.setData({page:2});await slots.refresh();assert.equal(slotPages,2)
+  const slots=page('../miniprogram/pages/sessions/sessions.ts');assert.equal(slotPages,0);await slots.refresh();assert.equal(slotPages,0,'普通预约首页不查历史场次');slots.setData({retestReportId:'report-test'});await slots.refresh();assert.equal(slotPages,1);slots.setData({page:2});await slots.refresh();assert.equal(slotPages,2)
   s.bookings=async(page,status)=>{bookings++;assert.equal(status,'active');return {items:[],total:41,page,pageSize:20}}
   const list=page('../miniprogram/pages/bookings/bookings.ts');assert.equal(bookings,0);await list.refresh();assert.equal(bookings,1);assert.equal(list.data.total,41)
   s.reports=async p=>{reports++;return {items:Array.from({length:20},(_,n)=>({id:'report-'+(p*20+n),academicYear:'2026—2027',batch:'批次',items:[]})),total:41,page:p,pageSize:20}}

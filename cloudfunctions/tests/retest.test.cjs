@@ -198,7 +198,7 @@ test('补测场次与普通场次互斥；补测预约校验原成绩/项目/名
   assert(view.items.every(row=>row.id!==otherRound.id),'补测场次按原成绩轮次过滤')
 })
 
-test('补测预约：与原预约共存、不限次数、取消释放、项目名额与 ITEM_FULL、不可改约',async t=>{
+test('补测预约：与原预约共存、同项目已有预约时拒绝、取消释放、项目名额与 ITEM_FULL、不可改约',async t=>{
   const {db,as,makeStudent,makeAdmin,round}=await setup(t)
   const admin=await makeAdmin('rt-book-admin'),api=as(admin),roundId=await round(),day=shanghaiDay(3)
   const a=await makeStudent('rt-stu-a',{name:'甲同学',studentNo:'2026900001'}),b=await makeStudent('rt-stu-b',{name:'乙同学',studentNo:'2026900002'}),c=await makeStudent('rt-stu-c',{name:'丙同学',studentNo:'2026900003'})
@@ -207,9 +207,9 @@ test('补测预约：与原预约共存、不限次数、取消释放、项目�
   const normal1=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'普通一',startTime:'14:00',endTime:'15:00',items:[{itemCode:'vital',capacity:5},{itemCode:'sprint',capacity:5}]})]))
   const normal2=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'普通二',startTime:'16:00',endTime:'17:00',items:[{itemCode:'vital',capacity:5},{itemCode:'sprint',capacity:5}]})]))
   const retest1=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'补测一',startTime:'09:00',endTime:'10:00',isRetest:true,items:[{itemCode:'vital',capacity:2},{itemCode:'sprint',capacity:2},{itemCode:'jump',capacity:2}]})]))
-  const retest2=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'补测二',startTime:'11:00',endTime:'12:00',isRetest:true,items:[{itemCode:'vital',capacity:2}]})]))
+  const retest2=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'补测二',startTime:'11:00',endTime:'12:00',isRetest:true,items:[{itemCode:'vital',capacity:2},{itemCode:'jump',capacity:2}]})]))
   const sa=as(a),sb=as(b),sc=as(c)
-  // 先有普通项目预约（vital）；再约同一项目 vital 的补测 → 可共存、不限次数。
+  // 先有普通项目预约（vital）；再约同一项目 vital 的补测 → 两类预约可共存。
   const normalBooking=ok(await book(sa,normal1.id,['vital']))
   const first=ok(await book(sa,retest1.id,['vital','sprint'],reportA))
   assert.equal(first.retest,true)
@@ -223,11 +223,12 @@ test('补测预约：与原预约共存、不限次数、取消释放、项目�
   const nextSlots=ok(await sa('appointment','getSlotBrowser',[{page:1,pageSize:20,date:day,retestReportId:reportA}]))
   assert.equal(nextSlots.items.find(row=>row.id===retest1.id).activeBookingId,first.id)
   assert.equal(nextSlots.items.find(row=>row.id===retest2.id).activeBookingId,'')
+  failure(await book(sa,retest2.id,['vital'],reportA),'DUPLICATE_BOOKING')
   const retest2Request=randomUUID()
-  const second=ok(await sa('appointment','createBooking',{slotId:retest2.id,itemCodes:['vital'],retestReportId:reportA,requestId:retest2Request}))
-  const replayed=ok(await sa('appointment','createBooking',{slotId:retest2.id,itemCodes:['vital'],retestReportId:reportA,requestId:retest2Request}))
+  const second=ok(await sa('appointment','createBooking',{slotId:retest2.id,itemCodes:['jump'],retestReportId:reportA,requestId:retest2Request}))
+  const replayed=ok(await sa('appointment','createBooking',{slotId:retest2.id,itemCodes:['jump'],retestReportId:reportA,requestId:retest2Request}))
   assert.equal(replayed.id,second.id,'同 requestId 重放返回同一补测预约')
-  assert.notEqual(second.id,first.id,'同一轮次/同一项目可再次补测（不限次数）')
+  assert.notEqual(second.id,first.id,'不同项目可约不同时间')
   // 补测预约与普通预约可共存：已有补测 vital/sprint 时，普通场次仍可新预约 sprint（补测不计入普通重复）。
   const normal2Booking=ok(await book(sa,normal2.id,['sprint']))
   // 普通预约的同轮同项目唯一仍生效（与补测无关）。
@@ -242,7 +243,7 @@ test('补测预约：与原预约共存、不限次数、取消释放、项目�
   const fullErr=failure(await book(sc,retest1.id,['vital','jump'],reportC),'ITEM_FULL')
   assert.deepEqual(fullErr.details.itemNames,['肺活量'])
   assert.equal(String((await db.query("SELECT count(*) AS n FROM fitness.booking_items bi JOIN fitness.bookings b ON b.id=bi.booking_id WHERE b.student_id=$1 AND b.session_id=$2",[c.studentId,retest1.id])).rows[0].n),'0','满额整单失败不产生部分预约')
-  // 取消补测预约释放名额：甲取消补测二的 vital → 丙可再约补测一 vital（甲补测一仍占 vital）。
+  // 取消补测预约释放名额：甲取消补测二的 jump → 丙可再约补测一 vital（甲补测一仍占 vital）。
   await db.query("UPDATE fitness.bookings SET status='cancelled',cancel_reason='student',version=version+1,updated_at=clock_timestamp() WHERE id=$1",[second.id])
   failure(await book(sc,retest1.id,['vital'],reportC),'ITEM_FULL')
   await db.query("UPDATE fitness.bookings SET status='cancelled',cancel_reason='student',version=version+1,updated_at=clock_timestamp() WHERE id=$1",[first.id])
@@ -253,8 +254,8 @@ test('补测预约：与原预约共存、不限次数、取消释放、项目�
   assert.equal(ok(await sa('appointment','getBooking',[normalBooking.id])).status,'reserved')
   assert.equal(ok(await sa('appointment','getBooking',[normal2Booking.id])).status,'reserved')
   // 并发抢补测项目最后一个名额：两人同时预约同一场次同一项目，只有一人成功，另一人 ITEM_FULL。
-  const retest3=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'补测三',startTime:'13:00',endTime:'14:00',isRetest:true,items:[{itemCode:'vital',capacity:1}]})]))
-  const [attemptB,attemptC]=await Promise.all([book(sb,retest3.id,['vital'],reportB),book(sc,retest3.id,['vital'],reportC)])
+  const retest3=ok(await api('admin','saveSession',[sessionInput(roundId,day,{title:'补测三',startTime:'13:00',endTime:'14:00',isRetest:true,items:[{itemCode:'reach',capacity:1}]})]))
+  const [attemptB,attemptC]=await Promise.all([book(sb,retest3.id,['reach'],reportB),book(sc,retest3.id,['reach'],reportC)])
   const succeeded=[attemptB,attemptC].filter(r=>r.success),failed=[attemptB,attemptC].filter(r=>!r.success)
   assert.equal(succeeded.length,1,'并发补测预约只有一人占到名额')
   assert.equal(failed.length,1)

@@ -22,6 +22,7 @@ import {statistics} from './statistics'
 import {testModelConnection} from './model-connection'
 import {getAiSettings,saveAiSettings} from './advice-settings'
 import {retestCoveragePage} from './retest-coverage'
+import {validateChildWindow} from './booking-windows'
 export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
   const colleges=createColleges(pool)
   const studentClasses=createStudentClasses(pool)
@@ -57,7 +58,7 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
     }
     const limit=params.length+1,offset=params.length+2
     // 兼容 #80 合并：旧数据可能只有 bookings.item_code（单项目占位列），无 booking_items；两者都按项目筛选匹配。
-    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR ($4<>'' AND b.credential_hash=$4)) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND (b.effective_status IN ('checked_in','entered','completed') OR (b.effective_status='withdrawn' AND b.checked_in_at IS NOT NULL)))) AND ($5='all' OR ($5='whole' AND b.item_code IS NULL AND NOT EXISTS(SELECT 1 FROM fitness.booking_items bi WHERE bi.booking_id=b.id)) OR EXISTS(SELECT 1 FROM fitness.booking_items bi WHERE bi.booking_id=b.id AND bi.item_code=$5) OR b.item_code=$5) AND ($6::text IS NULL OR s.college=$6)"+campusSql
+    const filter=" FROM fitness.booking_lifecycle b JOIN fitness.students s ON s.id=b.student_id WHERE ($1::uuid IS NULL OR b.session_id=$1) AND ($2='' OR s.student_no ILIKE '%'||$2||'%' OR s.name ILIKE '%'||$2||'%' OR ($4<>'' AND (b.credential_hash=$4 OR (length($2)=10 AND left(replace(b.id::text,'-',''),10)=lower($2))))) AND ($3='all' OR ($3='pending' AND b.effective_status='reserved') OR ($3='signed' AND (b.effective_status IN ('checked_in','entered','completed') OR (b.effective_status='withdrawn' AND b.checked_in_at IS NOT NULL)))) AND ($5='all' OR ($5='whole' AND b.item_code IS NULL AND NOT EXISTS(SELECT 1 FROM fitness.booking_items bi WHERE bi.booking_id=b.id)) OR EXISTS(SELECT 1 FROM fitness.booking_items bi WHERE bi.booking_id=b.id AND bi.item_code=$5) OR b.item_code=$5) AND ($6::text IS NULL OR s.college=$6)"+campusSql
     const total=Number((await c.query('SELECT count(*) AS n'+filter,params)).rows[0].n)
     const rows=(await c.query('SELECT b.*'+filter+' ORDER BY b.created_at,b.id LIMIT $'+limit+' OFFSET $'+offset,[...params,pageSize,(page-1)*pageSize])).rows
     const people=(await c.query('SELECT * FROM fitness.students WHERE id=ANY($1::uuid[])',[rows.map(r=>r.student_id)])).rows
@@ -122,10 +123,11 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           const search=typeof q.search==='string'?q.search.trim().slice(0,100):'',state=q.state?text(q.state,10):null,day=q.date?date(q.date):null,campus=q.campus?text(q.campus,10):null
           if(state&&!['open','paused','closed'].includes(state))bad()
           if(campus!==null&&!isCampus(campus))bad('校区参数有误')
-          const filter=" WHERE ($1='' OR position(lower($1) in lower(s.title||' '||s.location))>0) AND ($2::text IS NULL OR s.state=$2) AND ($3::date IS NULL OR (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$3::date) AND ($4::text IS NULL OR s.campus=$4)"
-          const params=[search,state,day,campus]
+          if(q.isRetest!==undefined&&typeof q.isRetest!=='boolean')bad('场次类型无效')
+          const filter=" WHERE ($1='' OR position(lower($1) in lower(s.title||' '||s.location))>0) AND ($2::text IS NULL OR s.state=$2) AND ($3::date IS NULL OR (s.start_at AT TIME ZONE 'Asia/Shanghai')::date=$3::date) AND ($4::text IS NULL OR s.campus=$4) AND ($5::boolean IS NULL OR s.is_retest=$5)"
+          const params=[search,state,day,campus,q.isRetest??null]
           const total=Number((await c.query('SELECT count(*) AS n FROM fitness.sessions s'+filter,params)).rows[0].n)
-          const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at DESC,s.id LIMIT $5 OFFSET $6',[...params,pageSize,(page-1)*pageSize])).rows
+          const rows=(await c.query(sessionSelect+filter+' ORDER BY s.start_at DESC,s.id LIMIT $6 OFFSET $7',[...params,pageSize,(page-1)*pageSize])).rows
           return {items:rows.map(adminSession),total}
         })
         case 'getResultBatch':return read(pool,c=>getBatch(c,uuid(args[0])))
@@ -214,11 +216,15 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
           const id=args[1]?uuid(args[1]):randomUUID()
           let roundId:string
           let wasProject=false
+          let bookingWindowId=input.bookingWindowId?uuid(input.bookingWindowId):null
           if(args[1]){
             const original=(await c.query('SELECT * FROM fitness.sessions WHERE id=$1 FOR UPDATE',[id])).rows[0]
             if(!original)throw new BusinessError('NOT_FOUND','场次不存在')
             if(Number(original.version)!==integer(args[2]))throw new BusinessError('VERSION_CONFLICT','场次已更新')
             const count=(await c.query("SELECT count(*) AS total,count(*) FILTER(WHERE effective_status<>'cancelled') AS occupied FROM fitness.booking_lifecycle WHERE session_id=$1",[id])).rows[0]
+            if(input.bookingWindowId===undefined&&original.booking_window_id)bookingWindowId=String(original.booking_window_id)
+            if(Number(count.total)&&bookingWindowId!==(original.booking_window_id||null))
+              throw new BusinessError('CONFLICT','已有预约，不能更改所属一级场次')
             const savedItems=(await c.query('SELECT item_code,capacity FROM fitness.session_items WHERE session_id=$1',[id])).rows
             const savedUsage=(await c.query('SELECT item_code,occupied_count FROM fitness.session_item_attendance WHERE session_id=$1',[id])).rows
             wasProject=savedItems.length>0
@@ -251,7 +257,12 @@ export function createAdmin(pool:SqlPool,decrypt:(value:string)=>string) {
             await c.query('INSERT INTO fitness.sessions(id,round_id,title,location,start_at,end_at,booking_deadline,cancel_until,capacity,state,campus,is_retest) VALUES($1,$2,$3,$4,$5,$6,$7,$10,$8,$9,$11,$12)',
               [id,roundId,title,location,new Date(start),new Date(end),new Date(deadline),capacity,state,new Date(cancelUntil),campus,isRetest])
           }
-          await c.query('UPDATE fitness.sessions SET college_years=$2,booking_open_at=$3 WHERE id=$1',[id,collegeYears,bookingOpenAt===null?null:new Date(bookingOpenAt)])
+          if(bookingWindowId){
+            if(itemList.length!==1||isRetest)bad('一级场次下每个子时段只配置一个普通项目')
+            await validateChildWindow(c,bookingWindowId,roundId,campus,start,end)
+          }
+          await c.query('UPDATE fitness.sessions SET college_years=$2,booking_open_at=$3,booking_window_id=$4 WHERE id=$1',
+            [id,collegeYears,bookingOpenAt===null?null:new Date(bookingOpenAt),bookingWindowId])
           await c.query('DELETE FROM fitness.session_colleges WHERE session_id=$1',[id])
           for(const collegeId of collegeIds)await c.query('INSERT INTO fitness.session_colleges(session_id,college_id) VALUES($1,$2)',[id,collegeId])
           // 保存项目名额：新增/更新配置；去掉不再开放的项目（有占用的项目已在上方拦截）。

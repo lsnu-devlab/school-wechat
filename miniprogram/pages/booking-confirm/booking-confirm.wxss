@@ -8,3 +8,8 @@
 .confirm-item:last-child { border-bottom: 0; }
 .confirm-item-name { font-weight: 500; color: #203b36; }
 .confirm-item-venue { color: #6b7e76; font-size: 25rpx; }
+
+.confirm-table { background: #fff; border-radius: 16rpx; overflow: hidden; margin-bottom: 20rpx; }
+.confirm-row { display: grid; grid-template-columns: 190rpx minmax(0, 1fr); border-bottom: 1rpx solid #e8efeb; font-size: 27rpx; line-height: 1.5; }
+.confirm-row > text,.confirm-row > view { padding: 18rpx 20rpx; overflow-wrap: anywhere; }
+.confirm-row > text:first-child { background: #edf6f1; color: #48695b; }

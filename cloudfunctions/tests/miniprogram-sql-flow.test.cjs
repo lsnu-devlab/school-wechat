@@ -41,7 +41,7 @@ test('小程序页面和真实Service经SQL后端跑通预约签到、成绩和�
  const timeoutRound=await callCloud('admin','createRound',[{name:'超时测试轮次',academicYear:'2026—2027'}])
  const timeoutSession=await adminService.saveSession({...input,roundId:timeoutRound.id,title:'超时通知测试场次'})
  await login('student');assert.equal(navigation.pop(),'/pages/index/index')
- const sessions=page('pages/sessions/sessions.ts');await sessions.refresh();assert.equal(sessions.data.error,'');sessions.selectSlot({currentTarget:{dataset:{id:a.id}}});assert(navigation.pop().includes(a.id))
+ const sessions=page('pages/sessions/sessions.ts');await sessions.refresh();assert.equal(sessions.data.error,'');sessions.selectSlot({currentTarget:{dataset:{id:a.id}}});assert.equal(navigation.length,0,'普通预约应从一级场次入口进入，不通过旧时段列表直接跳转')
  const create=page('pages/booking-confirm/booking-confirm.ts');create.onLoad({id:a.id});await create.refresh();assert.equal(create.data.cancelUntilText,day+' 08:30');await create.submit();assert.equal(create.data.submitError,'')
  const first=(await appointmentService.getBookings())[0];assert.equal(first.status,'reserved');assert(navigation.pop().includes(first.id))
  await create.submit();assert.equal((await appointmentService.getBookings()).length,1,'原请求号重放不得重复预约');navigation.pop()
